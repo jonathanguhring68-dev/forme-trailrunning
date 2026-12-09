@@ -119,7 +119,7 @@ git add -A && git commit -m "chore: scaffold strava-forme with SQLite schema"
 
 - [ ] **Step 1: Écrire les tests**
 
-`test_roll_load_series` : une série constante de 100 pendant 60 jours donne un `ctl` final proche de 100 (à 1 près), `tsb < 0` si la charge du dernier jour est incluse, et `len(result) == days`. `test_roll_load_series_is_zero_without_data` : dict vide → tous les `ctl == 0`. `test_summary_activity_keeps_suffer_score` : construire un `SummaryActivity` minimal avec `suffer_score=42`, l'assertion vaut 42; sans le champ, il vaut `None`.
+`test_roll_load_series` : une série constante de 100 pendant 120 jours donne un `ctl` final proche de 100 (à 1 près), `tsb < 0` si la charge du dernier jour est incluse, et `len(result) == days`. (À 60 jours, `ctl` ne vaut que 94,4 : la constante de temps est de 42 jours.) `test_roll_load_series_is_zero_without_data` : dict vide → tous les `ctl == 0`. `test_summary_activity_keeps_suffer_score` : construire un `SummaryActivity` minimal avec `suffer_score=42`, l'assertion vaut 42; sans le champ, il vaut `None`.
 
 - [ ] **Step 2: Lancer les tests pour les voir échouer**
 
