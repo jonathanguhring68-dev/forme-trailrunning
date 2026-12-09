@@ -47,12 +47,13 @@
 - [ ] **Step 1: Créer l'environnement et le projet**
 
 ```bash
-mkdir -p strava-forme/tests strava-forme/strava_forme strava-forme/strava_forme/static
 cd strava-forme
-git init
+mkdir -p tests strava_forme/static
 /Library/Frameworks/Python.framework/Versions/3.14/bin/python3 -m venv .venv
 .venv/bin/pip install -e ../strava-mcp fastapi "uvicorn[standard]" pytest httpx
 ```
+
+Le dépôt git existe déjà, sur la branche `feat/strava-forme` : ne pas refaire `git init`.
 
 `pyproject.toml` : nom `strava-forme`, `requires-python = ">=3.14"`, `[tool.pytest.ini_options] pythonpath = ["."]`, `testpaths = ["tests"]`. `.gitignore` : `.venv/`, `__pycache__/`, `*.sqlite`, `.pytest_cache/`.
 
@@ -95,12 +96,11 @@ CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL
 Run: `.venv/bin/python -m pytest -q tests/test_db.py`
 Expected: PASS.
 
-- [ ] **Step 6: Copier la spec et le plan dans le dépôt, puis commiter**
+- [ ] **Step 6: Commit**
+
+Le dépôt git et `pyproject.toml` existent déjà (créés au setup). Vérifier simplement que `.gitignore` couvre bien `.venv/`, `__pycache__/`, `*.sqlite`, `.pytest_cache/`.
 
 ```bash
-mkdir -p docs/superpowers/specs docs/superpowers/plans
-cp ../docs/superpowers/specs/2026-12-09-strava-forme-design.md docs/superpowers/specs/
-cp ../docs/superpowers/plans/2026-12-09-strava-forme.md docs/superpowers/plans/
 git add -A && git commit -m "chore: scaffold strava-forme with SQLite schema"
 ```
 
@@ -196,7 +196,7 @@ git add -A && git commit -m "feat: incremental Strava sync into SQLite"
 
 - [ ] **Step 1: Écrire les tests**
 
-Cas chiffrés à affirmer : `srpe(5, 3600) == 300.0`; `srpe(0, 3600) == 0.0` avec `rated is True` (Review Focus 2); une activité de 45 min sans feedback et `suffer_score=50` donne `300.0` avec `source == "relative_effort"`; une activité sans feedback ni `suffer_score` donne `0.0` avec `source == "none"` (Review Focus 1); deux activités le même jour → `load_by_day` contient leur somme (Review Focus 3); `acwr` vaut `None` sans historique suffisant; `monotony_strain` vaut `(None, None)` quand l'écart-type est nul; `project(..., "repos")` fait décroître `ctl`, `project(..., "maintien")` le laisse stable.
+Cas chiffrés à affirmer : `srpe(5, 3600) == 300.0`; `srpe(0, 3600) == 0.0` avec `rated is True` (Review Focus 2); une activité de 45 min sans feedback et `suffer_score=50` donne `300.0` avec `source == "relative_effort"`; une activité sans feedback ni `suffer_score` donne `0.0` avec `source == "none"` (Review Focus 1); deux activités le même jour → `load_by_day` contient leur somme (Review Focus 3); `acwr` vaut `None` sans historique suffisant; `monotony_strain` vaut `(None, None)` quand l'écart-type est nul; `project(..., "repos")` fait décroître `ctl`, `project(..., "maintien")` le laisse stable. Pour le lissage, une charge constante de 100 pendant 60 jours donne un `ctl` final de 94,4 ± 1 (et non 100 : la constante de temps vaut 42 jours).
 
 - [ ] **Step 2: Lancer les tests pour les voir échouer**
 
@@ -333,7 +333,7 @@ git add -A && git commit -m "feat: overtraining alerts"
 
 **Interfaces:**
 - Consumes: `db`, `state.build_state`, `sync.sync`, `strava_source.fetch_rows`, `strava_source.default_context`, `notify.notify`.
-- Produces: `app` (instance FastAPI); routes `GET /`, `GET /api/state?days=730`, `POST /api/sync`, `POST /api/feedback`, `GET /api/pending`.
+- Produces: `app` (instance FastAPI); routes `GET /api/state?days=730`, `POST /api/sync`, `POST /api/feedback`, `GET /api/pending`. `GET /` et le montage de `/static` arrivent en Task 9.
 
 - [ ] **Step 1: Écrire les tests avec `fastapi.testclient.TestClient`**
 
