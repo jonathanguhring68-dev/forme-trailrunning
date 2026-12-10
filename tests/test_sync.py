@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from strava_forme import db
-from strava_forme.strava_source import ActivityRow, to_row
+from strava_forme.strava_source import ActivityRow, fetch_rows, to_row
 from strava_forme.sync import sync
 
 from strava_mcp.client import StravaAPIError
@@ -34,6 +34,52 @@ def _connection(tmp_path):
     conn = db.connect(tmp_path / "test.sqlite")
     db.init_db(conn)
     return conn
+
+
+def _summary(activity_id: int, start: datetime) -> SummaryActivity:
+    return SummaryActivity(
+        id=activity_id,
+        name=f"Activity {activity_id}",
+        distance=1000.0,
+        moving_time=300,
+        elapsed_time=310,
+        total_elevation_gain=10.0,
+        type="Run",
+        start_date=start,
+        start_date_local=start,
+        timezone="UTC",
+    )
+
+
+def _install_fake_client(monkeypatch, batches):
+    calls = []
+
+    class FakeStravaClient:
+        def __init__(self, context):
+            self.context = context
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return None
+
+        async def get_activities(
+            self, *, after=None, before=None, max_activities=None
+        ):
+            calls.append(
+                {
+                    "after": after,
+                    "before": before,
+                    "max_activities": max_activities,
+                }
+            )
+            if not batches:
+                raise AssertionError("unexpected extra get_activities call")
+            return batches.pop(0)
+
+    monkeypatch.setattr("strava_forme.strava_source.StravaClient", FakeStravaClient)
+    return calls
 
 
 def test_to_row_maps_summary_activity():
@@ -174,6 +220,55 @@ def test_sync_failure_without_previous_sync_leaves_state_empty(tmp_path):
 
     assert db.get_state(conn, "last_sync") is None
     conn.close()
+
+
+def test_fetch_rows_paginates_with_before_until_exhausted(monkeypatch):
+    oldest_first_batch = datetime(2026, 12, 8, 8, tzinfo=timezone.utc)
+    first_batch = [
+        _summary(3, datetime(2026, 12, 9, 8, tzinfo=timezone.utc)),
+        _summary(2, oldest_first_batch),
+    ]
+    second_batch = [
+        _summary(1, datetime(2026, 12, 1, 8, tzinfo=timezone.utc)),
+        _summary(2, oldest_first_batch),  # duplicate across batches
+    ]
+    calls = _install_fake_client(
+        monkeypatch, [(first_batch, False), (second_batch, True)]
+    )
+    after = datetime(2026, 1, 1, 8, tzinfo=timezone.utc)
+
+    rows = asyncio.run(fetch_rows(object(), after))
+
+    assert [row.id for row in rows] == [3, 2, 1]
+    assert len(calls) == 2
+    assert calls[0]["after"] == after
+    assert calls[0]["before"] is None
+    assert calls[1]["after"] == after
+    assert calls[1]["before"] == oldest_first_batch
+    assert calls[1]["max_activities"] is None
+
+
+def test_fetch_rows_empty_first_batch_stops(monkeypatch):
+    calls = _install_fake_client(monkeypatch, [([], True)])
+
+    rows = asyncio.run(fetch_rows(object(), None))
+
+    assert rows == []
+    assert len(calls) == 1
+
+
+def test_fetch_rows_stops_when_before_does_not_move(monkeypatch):
+    same_date = datetime(2026, 12, 8, 8, tzinfo=timezone.utc)
+    first_batch = [_summary(2, same_date)]
+    second_batch = [_summary(1, same_date)]
+    calls = _install_fake_client(
+        monkeypatch, [(first_batch, False), (second_batch, False)]
+    )
+
+    rows = asyncio.run(fetch_rows(object(), None))
+
+    assert [row.id for row in rows] == [2, 1]
+    assert len(calls) == 2
 
 
 def test_sync_serialises_concurrent_calls(tmp_path):
