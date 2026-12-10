@@ -113,3 +113,30 @@ def test_degraded_respects_days_and_threshold_params():
     ]
     assert wellness.degraded(series, days=3, threshold=12) is True
     assert wellness.degraded(series, days=3, threshold=13) is False
+
+
+def test_wellness_series_incomplete_day_does_not_overwrite_carry_forward():
+    # 07 complete (hooper 16), 08 incomplete (stress missing) => entry None,
+    # 09 no report => carries last known hooper 16 (not None).
+    rows = {
+        "2026-12-07": {"sleep": 4, "fatigue": 4, "soreness": 4, "stress": 4, "mood": 3},
+        "2026-12-08": {"sleep": 5, "fatigue": 5, "soreness": 5, "mood": 2},  # stress missing
+    }
+    series = wellness.wellness_series(rows, date(2026, 12, 7), date(2026, 12, 9))
+
+    assert series[0] == {"day": "2026-12-07", "hooper": 16, "mood": 3}
+    assert series[1] == {"day": "2026-12-08", "hooper": None, "mood": 2}
+    assert series[2] == {"day": "2026-12-09", "hooper": 16, "mood": 2}
+
+
+def test_wellness_series_missing_mood_does_not_overwrite_carry_forward():
+    # 07 complete with mood, 08 complete but mood missing, 09 no report => mood carries.
+    rows = {
+        "2026-12-07": {"sleep": 1, "fatigue": 1, "soreness": 1, "stress": 1, "mood": 2},
+        "2026-12-08": {"sleep": 2, "fatigue": 2, "soreness": 2, "stress": 2},  # mood missing
+    }
+    series = wellness.wellness_series(rows, date(2026, 12, 7), date(2026, 12, 9))
+
+    assert series[0] == {"day": "2026-12-07", "hooper": 4, "mood": 2}
+    assert series[1] == {"day": "2026-12-08", "hooper": 8, "mood": None}
+    assert series[2] == {"day": "2026-12-09", "hooper": 8, "mood": 2}

@@ -42,10 +42,21 @@ def wellness_series(
         day = current.isoformat()
         row = rows.get(day)
         if row is not None:
-            last_hooper = hooper(row)
+            today_hooper = hooper(row)
+            if today_hooper is not None:
+                last_hooper = today_hooper
             mood = row.get("mood")
-            last_mood = int(mood) if mood is not None else None
-        series.append({"day": day, "hooper": last_hooper, "mood": last_mood})
+            if mood is not None:
+                last_mood = int(mood)
+            series.append(
+                {
+                    "day": day,
+                    "hooper": today_hooper,
+                    "mood": int(mood) if mood is not None else None,
+                }
+            )
+        else:
+            series.append({"day": day, "hooper": last_hooper, "mood": last_mood})
         current += timedelta(days=1)
     return series
 
