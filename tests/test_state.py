@@ -1,0 +1,165 @@
+from datetime import date
+
+from strava_forme import db, state
+
+TODAY = date(2026, 12, 10)  # Wednesday, ISO week 2026-W50
+
+
+def _activity(activity_id, **overrides):
+    row = {
+        "id": activity_id,
+        "day": "2026-12-10",
+        "start_date": "2026-12-10T07:00:00Z",
+        "start_date_local": "2026-12-10T08:00:00+01:00",
+        "name": f"Activity {activity_id}",
+        "sport": "Run",
+        "distance_m": 5000.0,
+        "moving_time_s": 1800,
+        "elapsed_time_s": 1900,
+        "elevation_m": 50.0,
+        "suffer_score": 30,
+        "average_hr": 140.0,
+        "raw_json": "{}",
+    }
+    row.update(overrides)
+    return row
+
+
+def _seed(conn):
+    db.init_db(conn)
+    db.upsert_activities(
+        conn,
+        [
+            # A1: today, long, same ISO week
+            _activity(
+                1,
+                day="2026-12-10",
+                start_date_local="2026-12-10T08:00:00+01:00",
+                distance_m=5000.0,
+                moving_time_s=1800,
+                name="Morning Run",
+            ),
+            # A2: same day as A1, exactly 20 min (boundary)
+            _activity(
+                2,
+                day="2026-12-10",
+                start_date_local="2026-12-10T12:00:00+01:00",
+                distance_m=3000.0,
+                moving_time_s=1200,
+                name="Lunch Run",
+            ),
+            # A3: old (> 7 days ago), different ISO week
+            _activity(
+                3,
+                day="2026-11-01",
+                start_date="2026-11-01T07:00:00Z",
+                start_date_local="2026-11-01T08:00:00+01:00",
+                distance_m=10000.0,
+                moving_time_s=3600,
+                name="Old Run",
+            ),
+            # A4: recent (yesterday, within 7 days) but short (10 min)
+            _activity(
+                4,
+                day="2026-12-09",
+                start_date="2026-12-09T07:00:00Z",
+                start_date_local="2026-12-09T08:00:00+01:00",
+                distance_m=2000.0,
+                moving_time_s=600,
+                name="Short Run",
+            ),
+        ],
+    )
+
+
+def test_build_state_aggregates_kpis_pending_activities_and_series(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    _seed(conn)
+    # A1 rated with rpe=0 (valid rating) -> must NOT appear in pending
+    db.upsert_feedback(conn, 1, 0, None, "2026-12-10T10:00:00Z")
+
+    st = state.build_state(conn, days=45, today=TODAY)
+
+    # kpis: week km sums activities of the ISO week (A1+A2+A4 = 10.0 km), A3 is old
+    assert st["kpis"]["week_km"] == 10.0
+    assert st["kpis"]["week_time_s"] == 3600
+    assert st["kpis"]["week_load"] > 0
+
+    # pending: excludes short A4 (<20min) and old A3 (>7 days). A1 is rated (rpe=0) so excluded.
+    pending_ids = [a["id"] for a in st["pending"]]
+    assert pending_ids == [2]
+
+    # activities: newest first
+    assert [a["id"] for a in st["activities"]] == [2, 1, 4, 3]
+
+    # rated activity keeps its rpe (0) and is marked rated
+    a1 = next(a for a in st["activities"] if a["id"] == 1)
+    assert a1["rpe"] == 0
+    assert a1["source"] == "srpe"
+
+    # series.daily is continuous over `days` days ending today (no gaps)
+    daily = st["series"]["daily"]
+    assert len(daily) == 45
+    assert daily[0]["day"] == "2026-10-27"
+    assert daily[-1]["day"] == "2026-12-10"
+    days_seen = [p["day"] for p in daily]
+    assert days_seen == sorted(days_seen)
+    assert len(set(days_seen)) == 45
+    # a zero-load day is present (e.g. 2026-12-08 has no activity)
+    day_08 = next(p for p in daily if p["day"] == "2026-12-08")
+    assert day_08["load"] == 0.0
+    assert "ctl" in day_08 and "atl" in day_08 and "tsb" in day_08
+
+    # series.weekly sums km/time/load per ISO week (local day field)
+    weekly = {w["week"]: w for w in st["series"]["weekly"]}
+    # 2026-12-09 and 2026-12-10 are ISO week 2026-W50
+    assert "2026-W50" in weekly
+    assert weekly["2026-W50"]["km"] == 10.0
+    assert weekly["2026-W50"]["time_s"] == 3600
+    assert weekly["2026-W50"]["load"] > 0
+    # 2026-11-01 is ISO week 2026-W44
+    assert weekly["2026-W44"]["km"] == 10.0
+    assert weekly["2026-W44"]["time_s"] == 3600
+
+    # projection has the 3 scenarios, 14 points each, starting tomorrow
+    assert set(st["projection"].keys()) == {"maintien", "repos", "progression"}
+    for name, points in st["projection"].items():
+        assert len(points) == 14
+        assert points[0]["day"] == "2026-12-11"
+        assert points[-1]["day"] == "2026-12-24"
+
+    # wellness is a list (may be empty of reports but shaped)
+    assert isinstance(st["wellness"], list)
+    assert st["today"] == "2026-12-10"
+    assert st["last_sync"] is None
+    assert "athlete" in st
+    assert "name" in st["athlete"]
+    conn.close()
+
+
+def test_build_state_pending_excludes_rated_and_respects_window(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    db.upsert_activities(
+        conn,
+        [
+            _activity(10, day="2026-12-10", start_date_local="2026-12-10T08:00:00+01:00", moving_time_s=1800),
+            # 6 days ago: inside 7-day window (2026-12-04..2026-12-10 inclusive)
+            _activity(11, day="2026-12-04", start_date="2026-12-04T07:00:00Z",
+                      start_date_local="2026-12-04T08:00:00+01:00", moving_time_s=1800,
+                      name="6 days ago"),
+            # 7 days ago: outside the 7-day window
+            _activity(12, day="2026-12-03", start_date="2026-12-03T07:00:00Z",
+                      start_date_local="2026-12-03T08:00:00+01:00", moving_time_s=1800,
+                      name="7 days ago"),
+        ],
+    )
+    # rate activity 10 with rpe=0 -> must not be pending
+    db.upsert_feedback(conn, 10, 0, None, "2026-12-10T10:00:00Z")
+
+    st = state.build_state(conn, days=30, today=TODAY)
+    pending_ids = [a["id"] for a in st["pending"]]
+    assert 10 not in pending_ids  # rated rpe=0
+    assert 11 in pending_ids      # inside window
+    assert 12 not in pending_ids  # outside window
+    conn.close()

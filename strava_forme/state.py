@@ -1,0 +1,162 @@
+"""Build the dashboard state dict from the SQLite DB.
+
+Aggregates are computed in memory from one activity list (no SQL per period).
+The returned dict is JSON-serializable and is the single payload consumed by
+the API and the UI.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date, timedelta
+from typing import Any
+
+from strava_forme import config, db, load, wellness
+
+
+def _iso_week(day: str) -> str:
+    iso = date.fromisoformat(day).isocalendar()
+    return f"{iso.year}-W{iso.week:02d}"
+
+
+def _point_dict(point: load.LoadPoint) -> dict[str, Any]:
+    return {
+        "day": point.date,
+        "load": point.trimp,
+        "ctl": point.ctl,
+        "atl": point.atl,
+        "tsb": point.tsb,
+    }
+
+
+def build_state(
+    conn: sqlite3.Connection, days: int = 730, today: date | None = None
+) -> dict[str, Any]:
+    today_date = today or date.today()
+    today_str = today_date.isoformat()
+    since_day = (today_date - timedelta(days=days - 1)).isoformat()
+
+    activities = db.get_activities(conn, since_day=since_day)
+    feedback = db.get_feedback(conn)
+
+    loads = load.daily_loads(activities, feedback, fallback_factor=config.FALLBACK_FACTOR)
+    by_day = load.load_by_day(loads)
+
+    # Per-activity load/source/rpe (same order as activities).
+    per_activity: dict[int, dict[str, Any]] = {}
+    for activity, item in zip(activities, loads):
+        entry = feedback.get(activity["id"])
+        per_activity[activity["id"]] = {
+            "load": item.load,
+            "source": item.source,
+            "rated": item.rated,
+            "rpe": entry["rpe"] if entry is not None else None,
+        }
+
+    # KPI: current ISO week (local day field).
+    today_iso = _iso_week(today_str)
+    week_km = 0.0
+    week_time_s = 0
+    week_load = 0.0
+    for activity, item in zip(activities, loads):
+        if _iso_week(activity["day"]) == today_iso:
+            week_km += float(activity["distance_m"]) / 1000.0
+            week_time_s += int(activity["moving_time_s"])
+            week_load += item.load
+
+    # Pending: last PENDING_WINDOW_DAYS calendar days, long enough, not rated.
+    pending_cutoff = (today_date - timedelta(days=config.PENDING_WINDOW_DAYS - 1)).isoformat()
+    pending = []
+    for activity in activities:
+        day = activity["day"]
+        if day < pending_cutoff or day > today_str:
+            continue
+        if int(activity["moving_time_s"]) < config.MIN_RPE_DURATION_S:
+            continue
+        if activity["id"] in feedback:
+            continue
+        pending.append(_activity_dict(activity, per_activity[activity["id"]]))
+    # newest first
+    pending.sort(key=lambda a: (a["day"], a["start_date_local"], a["id"]), reverse=True)
+
+    # Activities list: recent, newest first.
+    activity_list = [_activity_dict(a, per_activity[a["id"]]) for a in activities]
+    activity_list.sort(
+        key=lambda a: (a["day"], a["start_date_local"], a["id"]), reverse=True
+    )
+
+    # Daily series: continuous over `days` days ending today.
+    rolled = load.roll(by_day, days, today_date)
+    daily_series = [_point_dict(p) for p in rolled]
+
+    # Weekly series: sum km, time, load per ISO week (local day field).
+    weekly: dict[str, dict[str, Any]] = {}
+    for activity, item in zip(activities, loads):
+        week = _iso_week(activity["day"])
+        if week not in weekly:
+            # keep sortable key parts from the day for stable ordering
+            iso = date.fromisoformat(activity["day"]).isocalendar()
+            weekly[week] = {
+                "week": week,
+                "year": iso.year,
+                "week_num": iso.week,
+                "km": 0.0,
+                "time_s": 0,
+                "load": 0.0,
+            }
+        bucket = weekly[week]
+        bucket["km"] += float(activity["distance_m"]) / 1000.0
+        bucket["time_s"] += int(activity["moving_time_s"])
+        bucket["load"] += item.load
+    weekly_series = [
+        {"week": w["week"], "km": w["km"], "time_s": w["time_s"], "load": w["load"]}
+        for w in sorted(weekly.values(), key=lambda w: (w["year"], w["week_num"]))
+    ]
+
+    # Projection: 14 days for the 3 default scenarios.
+    projection = {}
+    for scenario in ("maintien", "repos", "progression"):
+        points = load.project(by_day, 14, scenario, today_date)
+        projection[scenario] = [_point_dict(p) for p in points]
+
+    # Wellness series over the same window.
+    wellness_rows = db.get_wellness(conn, since_day)
+    wellness_series = wellness.wellness_series(
+        wellness_rows, date.fromisoformat(since_day), today_date
+    )
+
+    return {
+        "athlete": {"name": "Athlète"},
+        "last_sync": db.get_state(conn, "last_sync"),
+        "today": today_str,
+        "kpis": {
+            "week_km": week_km,
+            "week_time_s": week_time_s,
+            "week_load": week_load,
+        },
+        "pending": pending,
+        "activities": activity_list,
+        "series": {
+            "daily": daily_series,
+            "weekly": weekly_series,
+        },
+        "projection": projection,
+        "wellness": wellness_series,
+    }
+
+
+def _activity_dict(activity: Any, meta: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": int(activity["id"]),
+        "day": activity["day"],
+        "start_date_local": activity["start_date_local"],
+        "name": activity["name"],
+        "sport": activity["sport"],
+        "distance_km": float(activity["distance_m"]) / 1000.0,
+        "moving_time_s": int(activity["moving_time_s"]),
+        "elevation_m": float(activity["elevation_m"]),
+        "load": meta["load"],
+        "rpe": meta["rpe"],
+        "source": meta["source"],
+        "rated": meta["rated"],
+    }
