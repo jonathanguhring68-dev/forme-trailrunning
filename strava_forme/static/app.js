@@ -48,6 +48,9 @@
     kpis: document.getElementById("kpis"),
     weekKm: document.getElementById("chart-week-km"),
     weekTime: document.getElementById("chart-week-time"),
+    loadChart: document.getElementById("chart-load"),
+    alerts: document.getElementById("alerts"),
+    scenarioSwitch: document.getElementById("projection-scenario"),
     activities: document.getElementById("activities-body"),
     lastSync: document.getElementById("last-sync"),
     syncButton: document.getElementById("sync-btn"),
@@ -55,6 +58,9 @@
   };
 
   var syncing = false;
+  var currentState = null;
+  var currentScenario = "maintien";
+  var SCENARIOS = ["maintien", "repos", "progression"];
 
   function formatKm(value) {
     return KM.format(Number(value) || 0);
@@ -116,6 +122,258 @@
       '<div class="kpi-time">' + formatDuration(seconds) + "</div>" +
       "</article>"
     );
+  }
+
+  function finiteNumber(value) {
+    var n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function formatLoadValue(value) {
+    var n = finiteNumber(value);
+    if (n === null) return "—";
+    return NUMBER.format(Math.round(n * 10) / 10);
+  }
+
+  function alertLevelClass(level) {
+    if (level === "danger") return "alert-danger";
+    if (level === "warn") return "alert-warn";
+    return "alert-info";
+  }
+
+  function renderAlerts(state) {
+    var alerts = Array.isArray(state.alerts) ? state.alerts : [];
+    els.alerts.textContent = "";
+    if (alerts.length === 0) {
+      els.alerts.hidden = true;
+      return;
+    }
+
+    var fragment = document.createDocumentFragment();
+    alerts.forEach(function (alert) {
+      if (!alert || typeof alert !== "object") return;
+      var card = document.createElement("article");
+      card.className = "alert " + alertLevelClass(alert.level);
+      card.dataset.alertId = String(alert.id || "");
+
+      var title = document.createElement("p");
+      title.className = "alert-title";
+      title.textContent = alert.title ? String(alert.title) : "Alerte";
+      card.appendChild(title);
+
+      var body = document.createElement("p");
+      body.className = "alert-body";
+      body.textContent = alert.body ? String(alert.body) : "";
+      card.appendChild(body);
+
+      fragment.appendChild(card);
+    });
+
+    if (!fragment.childNodes.length) {
+      els.alerts.hidden = true;
+      return;
+    }
+    els.alerts.appendChild(fragment);
+    els.alerts.hidden = false;
+  }
+
+  function scenarioPoints(state, scenario) {
+    var projection = state && state.projection;
+    if (!projection || typeof projection !== "object") return [];
+    var points = projection[scenario];
+    return Array.isArray(points) ? points : [];
+  }
+
+  function setActiveScenarioButton(scenario) {
+    if (!els.scenarioSwitch) return;
+    var buttons = els.scenarioSwitch.querySelectorAll("[data-scenario]");
+    Array.prototype.forEach.call(buttons, function (button) {
+      var active = button.getAttribute("data-scenario") === scenario;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  function buildLoadSeries(daily, projectionPoints) {
+    var metrics = [
+      { key: "ctl", name: "CTL (forme)", color: "#2563eb" },
+      { key: "atl", name: "ATL (fatigue)", color: "#dc2626" },
+      { key: "tsb", name: "TSB (fraîcheur)", color: "#16a34a" }
+    ];
+
+    var series = [];
+    metrics.forEach(function (metric) {
+      var historical = [];
+      daily.forEach(function (point) {
+        var value = finiteNumber(point[metric.key]);
+        if (value === null) return;
+        historical.push({ x: String(point.day), y: value });
+      });
+      if (historical.length > 0) {
+        series.push({
+          name: metric.name,
+          color: metric.color,
+          dashed: false,
+          width: 2.4,
+          points: historical
+        });
+      }
+
+      if (projectionPoints.length > 0 && historical.length > 0) {
+        var last = historical[historical.length - 1];
+        var projected = [{ x: last.x, y: last.y }];
+        projectionPoints.forEach(function (point) {
+          var value = finiteNumber(point[metric.key]);
+          if (value === null) return;
+          projected.push({ x: String(point.day), y: value });
+        });
+        if (projected.length > 1) {
+          series.push({
+            name: metric.name,
+            color: metric.color,
+            dashed: true,
+            width: 2,
+            points: projected,
+            showInLegend: false,
+            showMarker: true
+          });
+        }
+      }
+    });
+
+    return series;
+  }
+
+  function loadByDayMap(daily, projectionPoints) {
+    var map = Object.create(null);
+    (daily || []).forEach(function (point) {
+      if (!point || point.day === undefined) return;
+      var value = finiteNumber(point.load);
+      if (value !== null) map[String(point.day)] = value;
+    });
+    (projectionPoints || []).forEach(function (point) {
+      if (!point || point.day === undefined) return;
+      if (Object.prototype.hasOwnProperty.call(map, String(point.day))) return;
+      var value = finiteNumber(point.load);
+      if (value !== null) map[String(point.day)] = value;
+    });
+    return map;
+  }
+
+  function renderLoadChart(state, scenario) {
+    if (!els.loadChart) return;
+    var daily = (state && state.series && Array.isArray(state.series.daily))
+      ? state.series.daily
+      : [];
+    var projectionPoints = scenarioPoints(state, scenario);
+
+    if (daily.length === 0) {
+      window.charts.lineChart(els.loadChart, [], {
+        emptyMessage: "Aucune donnée de charge disponible"
+      });
+      return;
+    }
+
+    var series = buildLoadSeries(daily, projectionPoints);
+    if (series.length === 0) {
+      window.charts.lineChart(els.loadChart, [], {
+        emptyMessage: "Aucune donnée de charge disponible"
+      });
+      return;
+    }
+
+    var loads = loadByDayMap(daily, projectionPoints);
+
+    window.charts.lineChart(els.loadChart, series, {
+      ariaLabel: "Évolution de la forme (CTL), fatigue (ATL) et fraîcheur (TSB), avec projection",
+      emptyMessage: "Aucune donnée de charge disponible",
+      unit: "pts",
+      height: 320,
+      formatX: function (day) {
+        return formatDay(day);
+      },
+      formatTooltipX: function (day) {
+        return formatDay(day);
+      },
+      formatValue: function (value) {
+        return formatLoadValue(value);
+      },
+      renderTooltip: function (tooltip, ctx) {
+        tooltip.textContent = "";
+
+        var title = document.createElement("div");
+        title.className = "chart-tooltip-title";
+        title.textContent = ctx.xLabel;
+        tooltip.appendChild(title);
+
+        // Show one value per metric name (prefer solid/historical over dashed when same day).
+        var seen = Object.create(null);
+        ctx.items.forEach(function (item) {
+          if (seen[item.name] && !item.dashed) {
+            // replace dashed with solid by rebuilding - easier to handle by skipping dashed when solid exists
+          }
+        });
+        // Build ordered unique by metric name, preferring non-dashed.
+        var orderedNames = ["CTL (forme)", "ATL (fatigue)", "TSB (fraîcheur)"];
+        orderedNames.forEach(function (name) {
+          var chosen = null;
+          ctx.items.forEach(function (item) {
+            if (item.name !== name) return;
+            if (!chosen || (!item.dashed && chosen.dashed)) chosen = item;
+          });
+          if (!chosen) return;
+          var row = document.createElement("div");
+          row.className = "chart-tooltip-row";
+          var swatch = document.createElement("span");
+          swatch.className = "chart-tooltip-swatch";
+          swatch.style.background = chosen.color;
+          row.appendChild(swatch);
+          var label = document.createElement("span");
+          label.textContent = name + " : " + formatLoadValue(chosen.value);
+          row.appendChild(label);
+          tooltip.appendChild(row);
+        });
+
+        var loadValue = loads[String(ctx.x)];
+        var loadRow = document.createElement("div");
+        loadRow.className = "chart-tooltip-row chart-tooltip-muted";
+        var loadSwatch = document.createElement("span");
+        loadSwatch.className = "chart-tooltip-swatch";
+        loadSwatch.style.background = "#9ca3af";
+        loadRow.appendChild(loadSwatch);
+        var loadLabel = document.createElement("span");
+        loadLabel.textContent = "Charge : " + (loadValue === undefined ? "—" : formatLoadValue(loadValue));
+        loadRow.appendChild(loadLabel);
+        tooltip.appendChild(loadRow);
+      }
+    });
+  }
+
+  function renderScenario(state) {
+    if (!els.scenarioSwitch) return;
+    var available = state && state.projection && typeof state.projection === "object"
+      ? state.projection
+      : {};
+    if (!available[currentScenario]) {
+      currentScenario = available.maintien ? "maintien" : (SCENARIOS.filter(function (name) {
+        return !!available[name];
+      })[0] || "maintien");
+    }
+    setActiveScenarioButton(currentScenario);
+    renderLoadChart(state, currentScenario);
+  }
+
+  function onScenarioClick(event) {
+    var button = event.target.closest("[data-scenario]");
+    if (!button || !els.scenarioSwitch || !els.scenarioSwitch.contains(button)) return;
+    var scenario = button.getAttribute("data-scenario");
+    if (!scenario || scenario === currentScenario) return;
+    if (SCENARIOS.indexOf(scenario) === -1) return;
+    currentScenario = scenario;
+    setActiveScenarioButton(currentScenario);
+    if (currentState) {
+      renderLoadChart(currentState, currentScenario);
+    }
   }
 
   function yearTotals(state) {
@@ -235,18 +493,31 @@
   }
 
   function render(state) {
+    currentState = state;
     els.lastSync.textContent =
       "Dernière synchro : " + formatSync(state.last_sync);
+    renderAlerts(state);
     renderKpis(state);
+    renderScenario(state);
     renderCharts(state);
     renderActivities(state);
   }
 
   function renderUnavailable() {
+    currentState = null;
+    if (els.alerts) {
+      els.alerts.textContent = "";
+      els.alerts.hidden = true;
+    }
     els.kpis.innerHTML =
       '<p class="empty-state">Indicateurs indisponibles.</p>';
     els.activities.textContent = "";
     els.activities.appendChild(emptyTableRow("Données indisponibles"));
+    if (els.loadChart) {
+      window.charts.lineChart(els.loadChart, [], {
+        emptyMessage: "Données indisponibles"
+      });
+    }
     window.charts.barChart(els.weekKm, [], {
       emptyMessage: "Données indisponibles"
     });
@@ -325,6 +596,9 @@
     }
   }
 
+  if (els.scenarioSwitch) {
+    els.scenarioSwitch.addEventListener("click", onScenarioClick);
+  }
   els.syncButton.addEventListener("click", onSync);
   loadState();
 })();

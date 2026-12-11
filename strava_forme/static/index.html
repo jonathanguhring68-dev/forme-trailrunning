@@ -22,7 +22,24 @@
   <main class="wrap">
     <div id="banner" class="banner" role="alert" hidden></div>
 
+    <section id="alerts" class="alerts" aria-label="Alertes" hidden></section>
+
     <section class="kpis" id="kpis" aria-label="Indicateurs clés"></section>
+
+    <section class="card load-card" aria-label="Forme, fatigue et fraîcheur">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Forme, fatigue et fraîcheur</h2>
+          <p class="card-sub">CTL (forme), ATL (fatigue), TSB (fraîcheur) — projection en pointillé</p>
+        </div>
+        <div class="scenario-switch" id="projection-scenario" role="group" aria-label="Scénario de projection">
+          <button type="button" class="scenario-btn is-active" data-scenario="maintien" aria-pressed="true">maintien</button>
+          <button type="button" class="scenario-btn" data-scenario="repos" aria-pressed="false">repos</button>
+          <button type="button" class="scenario-btn" data-scenario="progression" aria-pressed="false">+10 %/semaine</button>
+        </div>
+      </div>
+      <div class="chart chart-load" id="chart-load"></div>
+    </section>
 
     <section class="charts" aria-label="Volume hebdomadaire">
       <div class="card">

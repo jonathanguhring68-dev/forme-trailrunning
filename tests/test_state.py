@@ -247,3 +247,25 @@ def test_build_state_accepts_datetime_today(tmp_path):
     assert len(st["series"]["daily"]) == 7
     assert st["series"]["daily"][-1]["day"] == "2026-12-10"
     conn.close()
+
+
+def test_build_state_projection_14_points_and_repos_fresher_than_maintien(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    _seed(conn)
+    db.upsert_feedback(conn, 1, 0, None, "2026-12-10T10:00:00Z")
+
+    st = state.build_state(conn, days=45, today=TODAY)
+
+    projection = st["projection"]
+    assert set(projection.keys()) == {"maintien", "repos", "progression"}
+    for scenario, points in projection.items():
+        assert len(points) == 14, scenario
+        assert points[0]["day"] == "2026-12-11"
+        assert points[-1]["day"] == "2026-12-24"
+        for point in points:
+            assert {"day", "load", "ctl", "atl", "tsb"} <= set(point.keys())
+
+    repos_final_tsb = projection["repos"][-1]["tsb"]
+    maintien_final_tsb = projection["maintien"][-1]["tsb"]
+    assert repos_final_tsb > maintien_final_tsb
+    conn.close()
