@@ -147,3 +147,40 @@ def test_build_state_includes_alerts(tmp_path):
     assert st["alerts"] == alerts.evaluate(st)
     json.dumps(st)  # stays JSON-serializable
     conn.close()
+
+
+def test_old_restart_gap_is_ignored():
+    # Old qualifying gap (>30%) followed by a long calm period: must not stick.
+    daily = _daily([100.0] * 7 + [0.0] * 7 + [140.0] + [50.0] * 200)
+
+    result = alerts.evaluate(_state(series={"daily": daily}, wellness=_wellness([8] * 215)))
+
+    assert "restart" not in _ids(result)
+
+
+def test_recent_restart_gap_triggers():
+    # Gap ends within the last 7 days of the series and resumption is > 130%.
+    daily = _daily([50.0] * 200 + [100.0] * 7 + [0.0] * 7 + [140.0] + [50.0] * 3)
+
+    result = alerts.evaluate(_state(series={"daily": daily}, wellness=_wellness([8] * 218)))
+
+    assert _ids(result) == ["restart"]
+
+
+def test_old_wellness_pair_is_ignored():
+    result = alerts.evaluate(_state(wellness=_wellness([8] * 300 + [14, 15] + [8] * 300)))
+
+    assert "wellness" not in _ids(result)
+
+
+def test_recent_wellness_pair_triggers():
+    result = alerts.evaluate(_state(wellness=_wellness([8] * 300 + [14, 15])))
+
+    assert _ids(result) == ["wellness"]
+
+
+def test_wellness_recovers_after_old_pair():
+    # Old bad pair, then recovered today -> no alert.
+    result = alerts.evaluate(_state(wellness=_wellness([14, 15] + [8] * 20)))
+
+    assert "wellness" not in _ids(result)

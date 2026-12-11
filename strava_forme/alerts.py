@@ -24,6 +24,7 @@ HOOPER_THRESHOLD = 14
 RESTART_GAP_DAYS = 7
 RESTART_RATIO = 1.30
 RESTART_BASELINE_DAYS = 7
+RESTART_RECENCY_DAYS = 7
 
 
 def _alert(alert_id: str, level: str, title: str, body: str) -> dict[str, str]:
@@ -85,9 +86,14 @@ def _acwr_alert(state: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def _wellness_alert(state: dict[str, Any]) -> list[dict[str, str]]:
-    if wellness.degraded(
-        state.get("wellness") or [], days=HOOPER_DAYS, threshold=HOOPER_THRESHOLD
-    ):
+    """Alert only when the two most recent wellness days are both degraded.
+
+    We evaluate ``degraded`` on the last ``HOOPER_DAYS`` entries (today and
+    yesterday) rather than the whole series, so an old bad pair cannot keep the
+    alert stuck on forever once the athlete has recovered.
+    """
+    recent = (state.get("wellness") or [])[-HOOPER_DAYS:]
+    if wellness.degraded(recent, days=HOOPER_DAYS, threshold=HOOPER_THRESHOLD):
         return [
             _alert(
                 "wellness",
@@ -119,25 +125,34 @@ def _zero_runs(loads: list[float]) -> list[tuple[int, int]]:
 def _restart_alert(state: dict[str, Any]) -> list[dict[str, str]]:
     """Flag a restart that overshoots the pre-gap baseline by more than 30 %.
 
-    Exact rule, over ``series["daily"]`` (oldest first): take the most recent
-    stretch of >= 7 consecutive zero-load days that is followed by at least one
-    nonzero day. Baseline = mean daily load of the 7 days immediately before the
-    gap. Restart load = load of the first nonzero day after the gap. Alert when
-    restart load > baseline * 1.30. The rule needs a positive baseline and 7
-    days of history before the gap; otherwise it stays silent.
+    Exact rule, over ``series["daily"]`` (oldest first): consider only the most
+    recent run of >= ``RESTART_GAP_DAYS`` consecutive zero-load days that is
+    followed by at least one nonzero day. If that most recent gap fails any
+    check, return no alert (do not fall back to an older gap, which would make
+    the alert sticky). The resumption day (first nonzero day after the gap) must
+    be within the last ``RESTART_RECENCY_DAYS`` days of the series. Baseline =
+    mean daily load of the ``RESTART_BASELINE_DAYS`` days immediately before the
+    gap; it must be > 0. Alert when restart load > baseline * ``RESTART_RATIO``.
+    Missing ``load`` values are treated as 0.0.
     """
     loads = [float(point.get("load") or 0.0) for point in _daily(state)]
     for start, end in reversed(_zero_runs(loads)):
         gap_days = end - start + 1
         if gap_days < RESTART_GAP_DAYS:
             continue
-        if start < RESTART_BASELINE_DAYS or end + 1 >= len(loads):
+        if end + 1 >= len(loads):
+            # Gap at end of series (no resumption yet) is not a candidate.
             continue
+        # Most recent qualifying gap found; do not fall back to older gaps.
+        if start < RESTART_BASELINE_DAYS:
+            return []
+        if end + 1 < len(loads) - RESTART_RECENCY_DAYS:
+            return []
         baseline = sum(loads[start - RESTART_BASELINE_DAYS : start]) / (
             RESTART_BASELINE_DAYS
         )
         if baseline <= 0.0:
-            continue
+            return []
         restart_load = loads[end + 1]
         if restart_load > baseline * RESTART_RATIO:
             return [
@@ -150,7 +165,6 @@ def _restart_alert(state: dict[str, Any]) -> list[dict[str, str]]:
                     f"({baseline:.0f}).",
                 )
             ]
-        # The most recent qualifying gap did not overshoot: nothing to alert.
         return []
     return []
 
