@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from strava_mcp.client import StravaAPIError
 
 from strava_forme import db, state, sync
 
+STATIC_DIR = Path(__file__).parent / "static"
+
 app = FastAPI()
 app.state.sync_fetch = None
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 async def get_conn():
@@ -22,6 +28,11 @@ async def get_conn():
         yield conn
     finally:
         conn.close()
+
+
+@app.get("/", include_in_schema=False)
+async def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 class FeedbackPayload(BaseModel):

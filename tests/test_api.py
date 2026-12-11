@@ -201,3 +201,15 @@ def test_post_feedback_rejects_wellness_out_of_range(env):
     )
 
     assert response.status_code == 422
+
+
+def test_static_dashboard_is_served():
+    client = TestClient(app)
+
+    index = client.get("/")
+
+    assert index.status_code == 200
+    assert 'id="chart-week-km"' in index.text
+
+    script = client.get("/static/app.js")
+    assert script.status_code == 200
