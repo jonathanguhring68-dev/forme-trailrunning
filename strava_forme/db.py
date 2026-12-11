@@ -192,3 +192,53 @@ def set_state(conn: sqlite3.Connection, key: str, value: str) -> None:
         (key, value),
     )
     conn.commit()
+
+
+def save_feedback_and_wellness(
+    conn: sqlite3.Connection,
+    activity_id: int,
+    rpe: int,
+    note: str | None,
+    day: str,
+    wellness_values: dict,
+    now: str,
+) -> None:
+    """Persist feedback and the day's wellness in a single transaction."""
+    conn.execute(
+        """
+        INSERT INTO feedback (activity_id, rpe, note, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(activity_id) DO UPDATE SET
+          rpe=excluded.rpe,
+          note=excluded.note,
+          updated_at=excluded.updated_at
+        """,
+        (activity_id, rpe, note, now, now),
+    )
+    conn.execute(
+        """
+        INSERT INTO wellness_day (
+          day, sleep, fatigue, soreness, stress, mood, note, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(day) DO UPDATE SET
+          sleep=excluded.sleep,
+          fatigue=excluded.fatigue,
+          soreness=excluded.soreness,
+          stress=excluded.stress,
+          mood=excluded.mood,
+          note=excluded.note,
+          updated_at=excluded.updated_at
+        """,
+        (
+            day,
+            wellness_values.get("sleep"),
+            wellness_values.get("fatigue"),
+            wellness_values.get("soreness"),
+            wellness_values.get("stress"),
+            wellness_values.get("mood"),
+            wellness_values.get("note"),
+            now,
+            now,
+        ),
+    )
+    conn.commit()

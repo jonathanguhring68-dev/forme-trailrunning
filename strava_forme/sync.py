@@ -21,6 +21,11 @@ FetchRows = Callable[[datetime | None], Awaitable[list[ActivityRow]]]
 # race on ``last_sync``.
 _SYNC_LOCK = asyncio.Lock()
 
+
+def is_syncing() -> bool:
+    """Return True while a sync is in progress (the module lock is held)."""
+    return _SYNC_LOCK.locked()
+
 # Re-import a week before the last sync so late edits and delayed uploads are
 # caught; the activity upsert is idempotent.
 _RESYNC_OVERLAP = timedelta(days=7)
