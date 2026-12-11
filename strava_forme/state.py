@@ -8,7 +8,7 @@ the API and the UI.
 from __future__ import annotations
 
 import sqlite3
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from strava_forme import config, db, load, wellness
@@ -32,7 +32,7 @@ def _point_dict(point: load.LoadPoint) -> dict[str, Any]:
 def build_state(
     conn: sqlite3.Connection, days: int = 730, today: date | None = None
 ) -> dict[str, Any]:
-    today_date = today or date.today()
+    today_date = today.date() if isinstance(today, datetime) else (today or date.today())
     today_str = today_date.isoformat()
     since_day = (today_date - timedelta(days=days - 1)).isoformat()
 
@@ -53,16 +53,33 @@ def build_state(
             "rpe": entry["rpe"] if entry is not None else None,
         }
 
-    # KPI: current ISO week (local day field).
+    # KPI: today / current ISO week / current month (local day field).
     today_iso = _iso_week(today_str)
+    month_prefix = today_str[:7]
+    today_km = 0.0
+    today_time_s = 0
     week_km = 0.0
     week_time_s = 0
     week_load = 0.0
+    month_km = 0.0
+    month_time_s = 0
     for activity, item in zip(activities, loads):
-        if _iso_week(activity["day"]) == today_iso:
-            week_km += float(activity["distance_m"]) / 1000.0
-            week_time_s += int(activity["moving_time_s"])
+        day = activity["day"]
+        distance_km = float(activity["distance_m"]) / 1000.0
+        moving_time_s = int(activity["moving_time_s"])
+        if day == today_str:
+            today_km += distance_km
+            today_time_s += moving_time_s
+        if _iso_week(day) == today_iso:
+            week_km += distance_km
+            week_time_s += moving_time_s
             week_load += item.load
+        if day[:7] == month_prefix:
+            month_km += distance_km
+            month_time_s += moving_time_s
+
+    acwr_value = load.acwr(by_day, today_date)
+    monotony, strain = load.monotony_strain(by_day, today_date)
 
     # Pending: last PENDING_WINDOW_DAYS calendar days, long enough, not rated.
     pending_cutoff = (today_date - timedelta(days=config.PENDING_WINDOW_DAYS - 1)).isoformat()
@@ -130,9 +147,16 @@ def build_state(
         "last_sync": db.get_state(conn, "last_sync"),
         "today": today_str,
         "kpis": {
+            "today_km": today_km,
+            "today_time_s": today_time_s,
             "week_km": week_km,
             "week_time_s": week_time_s,
             "week_load": week_load,
+            "month_km": month_km,
+            "month_time_s": month_time_s,
+            "acwr": acwr_value,
+            "monotony": monotony,
+            "strain": strain,
         },
         "pending": pending,
         "activities": activity_list,

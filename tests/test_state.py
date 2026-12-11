@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 from strava_forme import db, state
 
@@ -162,4 +162,88 @@ def test_build_state_pending_excludes_rated_and_respects_window(tmp_path):
     assert 10 not in pending_ids  # rated rpe=0
     assert 11 in pending_ids      # inside window
     assert 12 not in pending_ids  # outside window
+    conn.close()
+
+
+def test_build_state_today_and_month_kpis(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    _seed(conn)
+    db.upsert_feedback(conn, 1, 0, None, "2026-12-10T10:00:00Z")
+
+    st = state.build_state(conn, days=45, today=TODAY)
+
+    # today: A1 + A2 (both 2026-12-10)
+    assert st["kpis"]["today_km"] == 8.0
+    assert st["kpis"]["today_time_s"] == 3000
+    # month: 2026-12 includes A1, A2, A4 (A3 is 2026-11)
+    assert st["kpis"]["month_km"] == 10.0
+    assert st["kpis"]["month_time_s"] == 3600
+    conn.close()
+
+
+def test_build_state_acwr_monotony_strain_with_history(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    db.upsert_activities(
+        conn,
+        [
+            # last 7 days: varying loads -> non-flat week
+            _activity(1, day="2026-12-10", start_date_local="2026-12-10T08:00:00+01:00", moving_time_s=3600),
+            _activity(2, day="2026-12-09", start_date="2026-12-09T07:00:00Z",
+                      start_date_local="2026-12-09T08:00:00+01:00", moving_time_s=3600),
+            _activity(3, day="2026-12-08", start_date="2026-12-08T07:00:00Z",
+                      start_date_local="2026-12-08T08:00:00+01:00", moving_time_s=3600),
+            _activity(4, day="2026-12-07", start_date="2026-12-07T07:00:00Z",
+                      start_date_local="2026-12-07T08:00:00+01:00", moving_time_s=3600),
+            _activity(5, day="2026-12-06", start_date="2026-12-06T07:00:00Z",
+                      start_date_local="2026-12-06T08:00:00+01:00", moving_time_s=3600),
+            _activity(6, day="2026-12-05", start_date="2026-12-05T07:00:00Z",
+                      start_date_local="2026-12-05T08:00:00+01:00", moving_time_s=3600),
+            _activity(7, day="2026-12-04", start_date="2026-12-04T07:00:00Z",
+                      start_date_local="2026-12-04T08:00:00+01:00", moving_time_s=3600),
+            # older history (within 28 days) so chronic mean is non-zero
+            _activity(8, day="2026-11-25", start_date="2026-11-25T07:00:00Z",
+                      start_date_local="2026-11-25T08:00:00+01:00", moving_time_s=3600),
+            _activity(9, day="2026-11-20", start_date="2026-11-20T07:00:00Z",
+                      start_date_local="2026-11-20T08:00:00+01:00", moving_time_s=3600),
+        ],
+    )
+    # varying RPEs -> varying daily loads -> monotony defined
+    for aid, rpe in [(1, 5), (2, 3), (3, 6), (4, 4), (5, 2), (6, 5), (7, 4), (8, 4), (9, 3)]:
+        db.upsert_feedback(conn, aid, rpe, None, f"2026-12-10T{aid:02d}:00:00Z")
+
+    st = state.build_state(conn, days=60, today=TODAY)
+    kpis = st["kpis"]
+
+    assert kpis["acwr"] is not None
+    assert kpis["acwr"] > 0
+    assert kpis["monotony"] is not None
+    assert kpis["monotony"] > 0
+    assert kpis["strain"] is not None
+    assert kpis["strain"] > 0
+    conn.close()
+
+
+def test_build_state_acwr_none_without_history_and_flat_week_monotony_none(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    # No activities at all: no 28-day history -> acwr None; last 7 days all zero -> flat.
+    st = state.build_state(conn, days=30, today=TODAY)
+    kpis = st["kpis"]
+
+    assert kpis["acwr"] is None
+    assert kpis["monotony"] is None
+    assert kpis["strain"] is None
+    conn.close()
+
+
+def test_build_state_accepts_datetime_today(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+
+    st = state.build_state(conn, days=7, today=datetime(2026, 12, 10, 15, 30, 45))
+
+    assert st["today"] == "2026-12-10"
+    assert len(st["series"]["daily"]) == 7
+    assert st["series"]["daily"][-1]["day"] == "2026-12-10"
     conn.close()
