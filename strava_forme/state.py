@@ -11,7 +11,7 @@ import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from strava_forme import config, db, load, wellness
+from strava_forme import alerts, config, db, load, wellness
 
 
 def _iso_week(day: str) -> str:
@@ -142,7 +142,7 @@ def build_state(
         wellness_rows, date.fromisoformat(since_day), today_date
     )
 
-    return {
+    result: dict[str, Any] = {
         "athlete": {"name": "Athlète"},
         "last_sync": db.get_state(conn, "last_sync"),
         "today": today_str,
@@ -167,6 +167,8 @@ def build_state(
         "projection": projection,
         "wellness": wellness_series,
     }
+    result["alerts"] = alerts.evaluate(result)
+    return result
 
 
 def _activity_dict(activity: Any, meta: dict[str, Any]) -> dict[str, Any]:
