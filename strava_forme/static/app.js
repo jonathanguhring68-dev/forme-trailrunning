@@ -7,6 +7,7 @@
     maximumFractionDigits: 1
   });
   var INTEGER = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
+  var NUMBER = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
   var DATE_TIME = new Intl.DateTimeFormat("fr-FR", {
     dateStyle: "short",
     timeStyle: "short"

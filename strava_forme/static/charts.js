@@ -312,15 +312,18 @@
           points: coords.join(" "),
           class: "chart-line",
           fill: "none",
-          stroke: series.color,
-          "stroke-width": series.width,
           "stroke-linecap": "round",
           "stroke-linejoin": "round"
         };
         if (series.dashed) {
           lineAttrs["stroke-dasharray"] = "6 4";
         }
-        svg.appendChild(svgEl("polyline", lineAttrs));
+        var line = svgEl("polyline", lineAttrs);
+        // Author CSS (.chart-line) overrides presentation attributes, so the
+        // per-series color/width must be applied as inline styles.
+        line.style.stroke = series.color;
+        line.style.strokeWidth = String(series.width) + "px";
+        svg.appendChild(line);
 
         // Single-point series: draw a dot.
         if (coords.length === 1) {
@@ -345,10 +348,12 @@
         var marker = svgEl("circle", {
           r: 4,
           class: "chart-marker",
-          fill: series.color,
           stroke: "#fff",
           "stroke-width": 2
         });
+        // .chart-marker { fill: var(--orange) } wins over the attribute, so
+        // the per-series marker color must be an inline style too.
+        marker.style.fill = series.color;
         marker.style.display = "none";
         svg.appendChild(marker);
         markers.push(marker);
