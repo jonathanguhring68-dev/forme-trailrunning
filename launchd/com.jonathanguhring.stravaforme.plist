@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Template used by scripts/install-service.sh.
+
+  __PROJECT_DIR__ is replaced by the absolute project directory and __HOME__
+  by the installing user's home directory. launchd does not expand ~ or
+  environment variables, so both placeholders must stay in the template.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.jonathanguhring.stravaforme</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>__PROJECT_DIR__/.venv/bin/python</string>
+    <string>-m</string>
+    <string>uvicorn</string>
+    <string>strava_forme.app:app</string>
+    <string>--host</string>
+    <string>127.0.0.1</string>
+    <string>--port</string>
+    <string>8765</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>__PROJECT_DIR__</string>
+
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/strava-forme.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/strava-forme.err.log</string>
+</dict>
+</plist>

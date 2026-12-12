@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fc4c02">
+  <title>Strava Forme</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fc4c02'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <div class="header-title">
+        <h1>Strava Forme</h1>
+        <div class="sub" id="last-sync">Dernière synchro : —</div>
+      </div>
+      <button type="button" class="btn" id="sync-btn">Mettre à jour</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="banner" class="banner" role="alert" hidden></div>
+
+    <section id="alerts" class="alerts" aria-label="Alertes" hidden></section>
+
+    <section class="kpis" id="kpis" aria-label="Indicateurs clés"></section>
+
+    <section class="card load-card" aria-label="Forme, fatigue et fraîcheur">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Forme, fatigue et fraîcheur</h2>
+          <p class="card-sub">CTL (forme), ATL (fatigue), TSB (fraîcheur) — projection en pointillé</p>
+        </div>
+        <div class="scenario-switch" id="projection-scenario" role="group" aria-label="Scénario de projection">
+          <button type="button" class="scenario-btn is-active" data-scenario="maintien" aria-pressed="true">maintien</button>
+          <button type="button" class="scenario-btn" data-scenario="repos" aria-pressed="false">repos</button>
+          <button type="button" class="scenario-btn" data-scenario="progression" aria-pressed="false">+10 %/semaine</button>
+        </div>
+      </div>
+      <div class="chart chart-load" id="chart-load"></div>
+    </section>
+
+    <section class="charts" aria-label="Volume hebdomadaire">
+      <div class="card">
+        <h2 class="card-title">Distance par semaine (km)</h2>
+        <div class="chart" id="chart-week-km"></div>
+      </div>
+      <div class="card">
+        <h2 class="card-title">Temps par semaine (h)</h2>
+        <div class="chart" id="chart-week-time"></div>
+      </div>
+    </section>
+
+    <section class="card table-card" aria-label="Activités récentes">
+      <h2 class="card-title">Dernières activités</h2>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Jour</th>
+              <th scope="col">Nom</th>
+              <th scope="col">Sport</th>
+              <th scope="col">Km</th>
+              <th scope="col">Temps</th>
+              <th scope="col">D+</th>
+              <th scope="col">RPE</th>
+            </tr>
+          </thead>
+          <tbody id="activities-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="rpe-dialog" class="rpe-dialog" aria-labelledby="rpe-title" aria-describedby="rpe-activity">
+    <form id="rpe-form" class="rpe-form" method="dialog" novalidate>
+      <h2 class="rpe-title" id="rpe-title">Note ta sortie</h2>
+      <p class="rpe-activity" id="rpe-activity"></p>
+      <p class="rpe-hint">RPE : de 0 (repos total) à 10 (effort maximal).</p>
+
+      <div class="rpe-error" id="rpe-error" role="alert" hidden></div>
+
+      <fieldset class="rpe-fieldset">
+        <legend>RPE <span class="rpe-req">(obligatoire)</span></legend>
+        <div class="rpe-scale">
+          <label class="rpe-option"><input type="radio" name="rpe" value="0" aria-label="RPE 0, repos total"><span>0</span></label>
+          <label class="rpe-option"><input type="radio" name="rpe" value="1" aria-label="RPE 1"><span>1</span></label>
+          <label class="rpe-option"><input type="radio" name="rpe" value="2" aria-label="RPE 2"><span>2</span></label>
+          <label class="rpe-option"><input type="radio" name="rpe" value="3" aria-label="RPE 3"><span>3</span></label>
+          <label class="rpe-option"><input type="radio" name="rpe" value="4" aria-label="RPE 4"><span>4</span></label>
+          <label class="rpe-option"><input type="radio" name="rpe" value="5" aria-label="RPE 5"><span>5</span></label>
+          <label class="rpe-option"><input type="radio" name="rpe" value="6" aria-label="RPE 6"><span>6</span></label>
+          <label class="rpe-option"><input type="radio" name="rpe" value="7" aria-label="RPE 7"><span>7</span></label>
+          <label class="rpe-option"><input type="radio" name="rpe" value="8" aria-label="RPE 8"><span>8</span></label>
+          <label class="rpe-option"><input type="radio" name="rpe" value="9" aria-label="RPE 9"><span>9</span></label>
+          <label class="rpe-option"><input type="radio" name="rpe" value="10" aria-label="RPE 10"><span>10</span></label>
+        </div>
+      </fieldset>
+
+      <div class="rpe-grid">
+        <label class="rpe-field" for="rpe-sleep"><span>Sommeil</span>
+          <select id="rpe-sleep" name="sleep">
+            <option value="">—</option>
+            <option value="1">1 — très mauvais</option>
+            <option value="2">2 — mauvais</option>
+            <option value="3">3 — moyen</option>
+            <option value="4">4 — bon</option>
+            <option value="5">5 — excellent</option>
+          </select>
+        </label>
+        <label class="rpe-field" for="rpe-fatigue"><span>Fatigue</span>
+          <select id="rpe-fatigue" name="fatigue">
+            <option value="">—</option>
+            <option value="1">1 — aucune</option>
+            <option value="2">2 — légère</option>
+            <option value="3">3 — modérée</option>
+            <option value="4">4 — forte</option>
+            <option value="5">5 — extrême</option>
+          </select>
+        </label>
+        <label class="rpe-field" for="rpe-soreness"><span>Courbatures</span>
+          <select id="rpe-soreness" name="soreness">
+            <option value="">—</option>
+            <option value="1">1 — aucune</option>
+            <option value="2">2 — légères</option>
+            <option value="3">3 — modérées</option>
+            <option value="4">4 — fortes</option>
+            <option value="5">5 — extrêmes</option>
+          </select>
+        </label>
+        <label class="rpe-field" for="rpe-stress"><span>Stress</span>
+          <select id="rpe-stress" name="stress">
+            <option value="">—</option>
+            <option value="1">1 — aucun</option>
+            <option value="2">2 — léger</option>
+            <option value="3">3 — modéré</option>
+            <option value="4">4 — fort</option>
+            <option value="5">5 — extrême</option>
+          </select>
+        </label>
+        <label class="rpe-field" for="rpe-mood"><span>Humeur</span>
+          <select id="rpe-mood" name="mood">
+            <option value="">—</option>
+            <option value="1">1 — très mauvaise</option>
+            <option value="2">2 — mauvaise</option>
+            <option value="3">3 — neutre</option>
+            <option value="4">4 — bonne</option>
+            <option value="5">5 — excellente</option>
+          </select>
+        </label>
+        <label class="rpe-field rpe-note" for="rpe-note"><span>Note libre</span>
+          <textarea id="rpe-note" name="note" rows="3" maxlength="1000" placeholder="Sensations, météo, contexte…"></textarea>
+        </label>
+      </div>
+
+      <div class="rpe-actions">
+        <button type="button" class="btn btn-ghost" id="rpe-later">Plus tard</button>
+        <button type="submit" class="btn" id="rpe-save">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/charts.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
