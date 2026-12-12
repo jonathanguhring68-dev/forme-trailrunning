@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from strava_forme import db
+from strava_forme import db, notify
 from strava_forme.app import app
 from strava_forme.strava_source import ActivityRow
 
@@ -54,9 +54,12 @@ def env(tmp_path, monkeypatch):
     conn = db.connect(db_path)
     db.init_db(conn)
     conn.close()
+    # Never pop a real desktop notification from tests.
+    app.state.notify = lambda *args, **kwargs: None
     with TestClient(app) as c:
         yield c, db_path
     app.state.sync_fetch = None
+    app.state.notify = notify.notify
 
 
 def _seed(db_path, rows):
@@ -213,3 +216,77 @@ def test_static_dashboard_is_served():
 
     script = client.get("/static/app.js")
     assert script.status_code == 200
+
+
+def test_index_with_rpe_query_returns_200_and_contains_dialog(env):
+    client, _db_path = env
+
+    response = client.get("/?rpe=1")
+
+    assert response.status_code == 200
+    assert 'id="rpe-dialog"' in response.text
+
+
+def test_startup_initialises_schema_in_empty_data_dir(tmp_path, monkeypatch):
+    db_path = tmp_path / "fresh" / "strava_forme.sqlite"
+    monkeypatch.setattr("strava_forme.config.DB_PATH", db_path)
+
+    with TestClient(app):
+        pass
+
+    assert db_path.exists()
+    conn = db.connect(db_path)
+    names = {
+        row[0]
+        for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        )
+    }
+    conn.close()
+    assert {"activities", "feedback", "wellness_day", "sync_state"} <= names
+
+
+def test_post_sync_notifies_about_newest_activity(env):
+    client, _db_path = env
+    calls = []
+
+    def recorder(title, body, url=None):
+        calls.append((title, body, url))
+
+    app.state.notify = recorder
+
+    async def fake_fetch(after):
+        return [_row(1), _row(2, day="2026-12-08")]
+
+    app.state.sync_fetch = fake_fetch
+
+    response = client.post("/api/sync")
+
+    assert response.status_code == 200
+    assert response.json()["added"] == 2
+    assert len(calls) == 1
+    title, body, url = calls[0]
+    assert title == "Nouvelle sortie"
+    assert "Activity 1" in body
+    assert "note ton RPE" in body
+    # newest activity by start_date_local is id 1
+    assert url == "http://localhost:8765/?rpe=1"
+
+
+def test_post_sync_notifier_failure_does_not_break_sync(env):
+    client, _db_path = env
+
+    def failing_notifier(*args, **kwargs):
+        raise RuntimeError("notification backend exploded")
+
+    app.state.notify = failing_notifier
+
+    async def fake_fetch(after):
+        return [_row(1)]
+
+    app.state.sync_fetch = fake_fetch
+
+    response = client.post("/api/sync")
+
+    assert response.status_code == 200
+    assert response.json()["added"] == 1

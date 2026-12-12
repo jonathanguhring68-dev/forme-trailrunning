@@ -55,13 +55,28 @@
     activities: document.getElementById("activities-body"),
     lastSync: document.getElementById("last-sync"),
     syncButton: document.getElementById("sync-btn"),
-    banner: document.getElementById("banner")
+    banner: document.getElementById("banner"),
+    rpeDialog: document.getElementById("rpe-dialog"),
+    rpeForm: document.getElementById("rpe-form"),
+    rpeActivity: document.getElementById("rpe-activity"),
+    rpeError: document.getElementById("rpe-error"),
+    rpeSave: document.getElementById("rpe-save"),
+    rpeLater: document.getElementById("rpe-later"),
+    rpeSleep: document.getElementById("rpe-sleep"),
+    rpeFatigue: document.getElementById("rpe-fatigue"),
+    rpeSoreness: document.getElementById("rpe-soreness"),
+    rpeStress: document.getElementById("rpe-stress"),
+    rpeMood: document.getElementById("rpe-mood"),
+    rpeNote: document.getElementById("rpe-note")
   };
 
   var syncing = false;
   var currentState = null;
   var currentScenario = "maintien";
   var SCENARIOS = ["maintien", "repos", "progression"];
+  var pendingIds = [];
+  var currentRpeId = null;
+  var rpeSaving = false;
 
   function formatKm(value) {
     return KM.format(Number(value) || 0);
@@ -527,7 +542,190 @@
     });
   }
 
-  async function loadState() {
+  function readRpeParam() {
+    try {
+      return new URLSearchParams(window.location.search).get("rpe");
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function findPending(pending, id) {
+    if (id === null || id === undefined) return null;
+    var wanted = String(id);
+    for (var i = 0; i < pending.length; i += 1) {
+      if (String(pending[i].id) === wanted) return pending[i];
+    }
+    return null;
+  }
+
+  function clearRpeError() {
+    if (!els.rpeError) return;
+    els.rpeError.textContent = "";
+    els.rpeError.hidden = true;
+  }
+
+  function showRpeError(message) {
+    if (!els.rpeError) return;
+    els.rpeError.textContent = message;
+    els.rpeError.hidden = false;
+  }
+
+  function resetRpeForm() {
+    if (!els.rpeForm) return;
+    els.rpeForm.reset();
+    var radios = els.rpeForm.querySelectorAll('input[name="rpe"]');
+    Array.prototype.forEach.call(radios, function (radio) {
+      radio.checked = false;
+    });
+    clearRpeError();
+  }
+
+  function fillRpeActivity(activity) {
+    if (!els.rpeActivity) return;
+    els.rpeActivity.textContent = "";
+    var name = document.createElement("strong");
+    name.textContent = activity.name ? String(activity.name) : "Sortie";
+    els.rpeActivity.appendChild(name);
+    var meta = document.createElement("span");
+    meta.className = "rpe-activity-meta";
+    meta.textContent =
+      " · " + formatDay(activity.day) + " · " + sportLabel(activity.sport);
+    els.rpeActivity.appendChild(meta);
+  }
+
+  function openRpeDialog(activity) {
+    if (!els.rpeDialog || !els.rpeForm || !activity) return;
+    currentRpeId = String(activity.id);
+    resetRpeForm();
+    fillRpeActivity(activity);
+    if (typeof els.rpeDialog.showModal === "function") {
+      if (!els.rpeDialog.open) els.rpeDialog.showModal();
+    } else if (!els.rpeDialog.hasAttribute("open")) {
+      els.rpeDialog.setAttribute("open", "");
+    }
+  }
+
+  function closeRpeDialog() {
+    currentRpeId = null;
+    if (!els.rpeDialog) return;
+    if (typeof els.rpeDialog.close === "function") {
+      if (els.rpeDialog.open) els.rpeDialog.close();
+    } else {
+      els.rpeDialog.removeAttribute("open");
+    }
+  }
+
+  function handlePending(state, preferredId) {
+    var pending =
+      state && Array.isArray(state.pending) ? state.pending : [];
+    pendingIds = pending.map(function (activity) {
+      return String(activity.id);
+    });
+
+    if (pending.length === 0) {
+      closeRpeDialog();
+      return;
+    }
+
+    // A background reload (e.g. after sync) must not wipe values being typed.
+    if (
+      els.rpeDialog &&
+      els.rpeDialog.open &&
+      currentRpeId !== null &&
+      pendingIds.indexOf(currentRpeId) !== -1
+    ) {
+      return;
+    }
+
+    var target = findPending(pending, preferredId);
+    if (!target) target = findPending(pending, readRpeParam());
+    if (!target) target = pending[0];
+    openRpeDialog(target);
+  }
+
+  function selectInt(element) {
+    if (!element || element.value === "") return null;
+    var value = Number(element.value);
+    return Number.isFinite(value) ? value : null;
+  }
+
+  function collectRpeValues() {
+    var checked = els.rpeForm
+      ? els.rpeForm.querySelector('input[name="rpe"]:checked')
+      : null;
+    var note = els.rpeNote ? els.rpeNote.value.trim() : "";
+    return {
+      activity_id: currentRpeId === null ? null : Number(currentRpeId),
+      rpe: checked ? Number(checked.value) : null,
+      sleep: selectInt(els.rpeSleep),
+      fatigue: selectInt(els.rpeFatigue),
+      soreness: selectInt(els.rpeSoreness),
+      stress: selectInt(els.rpeStress),
+      mood: selectInt(els.rpeMood),
+      note: note === "" ? null : note
+    };
+  }
+
+  async function onRpeSave(event) {
+    event.preventDefault();
+    if (rpeSaving || currentRpeId === null) return;
+
+    // Read every field before the await so nothing is lost on the round trip.
+    var values = collectRpeValues();
+    if (values.rpe === null) {
+      showRpeError("Choisis une note RPE entre 0 et 10.");
+      return;
+    }
+
+    var savedIndex = pendingIds.indexOf(currentRpeId);
+    var nextId =
+      savedIndex >= 0 && savedIndex + 1 < pendingIds.length
+        ? pendingIds[savedIndex + 1]
+        : null;
+
+    rpeSaving = true;
+    clearRpeError();
+    if (els.rpeSave) {
+      els.rpeSave.disabled = true;
+      els.rpeSave.setAttribute("aria-busy", "true");
+    }
+
+    try {
+      var response = await fetch("/api/feedback", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
+        body: JSON.stringify(values)
+      });
+
+      if (!response.ok) {
+        var detail = await readDetail(
+          response,
+          "erreur " + response.status
+        );
+        showRpeError("Enregistrement impossible : " + detail + ".");
+        return;
+      }
+
+      closeRpeDialog();
+      await loadState({ preferredPendingId: nextId });
+    } catch (error) {
+      var message = error && error.message ? error.message : "erreur réseau";
+      showRpeError("Enregistrement impossible : " + message + ".");
+    } finally {
+      rpeSaving = false;
+      if (els.rpeSave) {
+        els.rpeSave.disabled = false;
+        els.rpeSave.setAttribute("aria-busy", "false");
+      }
+    }
+  }
+
+  async function loadState(options) {
+    var settings = options || {};
     try {
       var response = await fetch("/api/state", {
         headers: { Accept: "application/json" }
@@ -535,9 +733,11 @@
       if (!response.ok) throw new Error("HTTP " + response.status);
       var state = await response.json();
       render(state);
+      handlePending(state, settings.preferredPendingId);
       return state;
     } catch (error) {
       renderUnavailable();
+      handlePending(null);
       showBanner(
         "Impossible de charger les données (" + error.message + ")."
       );
@@ -599,6 +799,22 @@
 
   if (els.scenarioSwitch) {
     els.scenarioSwitch.addEventListener("click", onScenarioClick);
+  }
+  if (els.rpeForm) {
+    els.rpeForm.addEventListener("submit", onRpeSave);
+  }
+  if (els.rpeLater) {
+    els.rpeLater.addEventListener("click", closeRpeDialog);
+  }
+  if (els.rpeDialog) {
+    // Esc closes the dialog (same as « Plus tard »); it reopens on reload.
+    els.rpeDialog.addEventListener("cancel", function () {
+      currentRpeId = null;
+      clearRpeError();
+    });
+    els.rpeDialog.addEventListener("close", function () {
+      currentRpeId = null;
+    });
   }
   els.syncButton.addEventListener("click", onSync);
   loadState();
