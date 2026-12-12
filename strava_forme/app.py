@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -66,7 +66,11 @@ class FeedbackPayload(BaseModel):
 
 
 @app.get("/api/state")
-async def get_state(days: int = 730, conn=Depends(get_conn)) -> dict[str, Any]:
+async def get_state(
+    days: int = Query(default=730, ge=366, le=3650), conn=Depends(get_conn)
+) -> dict[str, Any]:
+    # ge=366 keeps week/month KPIs, the 7-day pending window and the client-side
+    # current-year KPI covered even on a leap year.
     return state.build_state(conn, days=days)
 
 

@@ -141,6 +141,79 @@ def test_post_feedback_twice_same_day_creates_one_wellness_row(env):
     assert rows[0]["fatigue"] == 4
 
 
+def test_post_feedback_partial_payload_preserves_wellness(env):
+    client, db_path = env
+    _seed(
+        db_path,
+        [
+            _activity(1, day="2026-12-09", start_date_local="2026-12-09T09:00:00+01:00"),
+            _activity(2, day="2026-12-09", start_date_local="2026-12-09T12:00:00+01:00"),
+        ],
+    )
+
+    r1 = client.post(
+        "/api/feedback",
+        json={
+            "activity_id": 1,
+            "rpe": 5,
+            "sleep": 4,
+            "fatigue": 3,
+            "soreness": 2,
+            "stress": 1,
+            "mood": 5,
+            "note": "ok",
+        },
+    )
+    r2 = client.post("/api/feedback", json={"activity_id": 2, "rpe": 7})
+
+    assert r1.status_code == 201
+    assert r2.status_code == 201
+
+    conn = db.connect(db_path)
+    rows = conn.execute(
+        "SELECT day, sleep, fatigue, soreness, stress, mood, note "
+        "FROM wellness_day WHERE day = ?",
+        ("2026-12-09",),
+    ).fetchall()
+    conn.close()
+    assert len(rows) == 1
+    row = rows[0]
+    assert (row["sleep"], row["fatigue"], row["soreness"]) == (4, 3, 2)
+    assert (row["stress"], row["mood"], row["note"]) == (1, 5, "ok")
+
+
+def test_post_feedback_partial_repost_preserves_note(env):
+    client, db_path = env
+    _seed(db_path, [_activity(1)])
+
+    r1 = client.post(
+        "/api/feedback",
+        json={"activity_id": 1, "rpe": 5, "note": "well rested"},
+    )
+    r2 = client.post("/api/feedback", json={"activity_id": 1, "rpe": 8})
+
+    assert r1.status_code == 201
+    assert r2.status_code == 201
+
+    conn = db.connect(db_path)
+    row = conn.execute(
+        "SELECT rpe, note FROM feedback WHERE activity_id = ?", (1,)
+    ).fetchone()
+    conn.close()
+    assert row["rpe"] == 8
+    assert row["note"] == "well rested"
+
+
+def test_get_state_rejects_out_of_range_days(env):
+    client, _db_path = env
+
+    for days in (1, 0, 365, 4000):
+        response = client.get(f"/api/state?days={days}")
+        assert response.status_code == 422, days
+
+    assert client.get("/api/state?days=400").status_code == 200
+
+
 def test_post_sync_with_fake_source_updates_last_sync(env):
     client, db_path = env
 

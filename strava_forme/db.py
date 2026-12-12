@@ -210,7 +210,7 @@ def save_feedback_and_wellness(
         VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(activity_id) DO UPDATE SET
           rpe=excluded.rpe,
-          note=excluded.note,
+          note=COALESCE(excluded.note, note),
           updated_at=excluded.updated_at
         """,
         (activity_id, rpe, note, now, now),
@@ -221,12 +221,12 @@ def save_feedback_and_wellness(
           day, sleep, fatigue, soreness, stress, mood, note, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(day) DO UPDATE SET
-          sleep=excluded.sleep,
-          fatigue=excluded.fatigue,
-          soreness=excluded.soreness,
-          stress=excluded.stress,
-          mood=excluded.mood,
-          note=excluded.note,
+          sleep=COALESCE(excluded.sleep, sleep),
+          fatigue=COALESCE(excluded.fatigue, fatigue),
+          soreness=COALESCE(excluded.soreness, soreness),
+          stress=COALESCE(excluded.stress, stress),
+          mood=COALESCE(excluded.mood, mood),
+          note=COALESCE(excluded.note, note),
           updated_at=excluded.updated_at
         """,
         (
