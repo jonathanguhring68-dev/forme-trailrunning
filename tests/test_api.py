@@ -320,6 +320,10 @@ def test_startup_initialises_schema_in_empty_data_dir(tmp_path, monkeypatch):
     assert {"activities", "feedback", "wellness_day", "sync_state"} <= names
 
 
+def test_startup_does_not_start_auto_sync_when_disabled(env):
+    assert app.state.auto_sync_task is None
+
+
 def test_post_sync_notifies_about_newest_activity(env):
     client, _db_path = env
     calls = []

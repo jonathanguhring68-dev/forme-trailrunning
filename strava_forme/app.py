@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -14,9 +15,34 @@ from pydantic import BaseModel, Field
 
 from strava_mcp.client import StravaAPIError
 
-from strava_forme import db, notify, state, sync
+from strava_forme import autosync, config, db, notify, state, sync
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+
+def _notify_new_activity(conn) -> None:
+    """Notify about the newest activity after a sync that added rows.
+
+    The sync result does not list new ids, so we use the newest activity by
+    ``start_date_local`` (tie-broken by id): a full import can add older
+    history, but the activity worth rating is still the most recent one.
+    Best-effort: a notifier failure must never change the sync response.
+    """
+    try:
+        row = conn.execute(
+            "SELECT id, name FROM activities "
+            "ORDER BY start_date_local DESC, id DESC LIMIT 1"
+        ).fetchone()
+        if row is None:
+            return
+        name = row["name"] or "Sortie"
+        app.state.notify(
+            "Nouvelle sortie",
+            f"{name} — note ton RPE",
+            f"http://localhost:8765/?rpe={row['id']}",
+        )
+    except Exception:
+        pass
 
 
 @asynccontextmanager
@@ -25,17 +51,38 @@ async def lifespan(_app: FastAPI):
 
     ``launchd`` starts uvicorn against an empty data directory; per-request
     connections still go through ``get_conn`` and the schema is idempotent.
+    Also starts the background Strava sync unless it is disabled.
     """
     conn = db.connect()
     try:
         db.init_db(conn)
     finally:
         conn.close()
-    yield
+
+    if config.auto_sync_enabled():
+        app.state.auto_sync_task = asyncio.create_task(
+            autosync.run(
+                config.SYNC_INTERVAL_S,
+                fetch=app.state.sync_fetch,
+                on_added=_notify_new_activity,
+            )
+        )
+    else:
+        app.state.auto_sync_task = None
+
+    try:
+        yield
+    finally:
+        task = app.state.auto_sync_task
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 app = FastAPI(lifespan=lifespan)
 app.state.sync_fetch = None
+app.state.auto_sync_task = None
 # Injectable for tests: replace with a no-op so no desktop notification pops.
 app.state.notify = notify.notify
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -88,31 +135,6 @@ async def get_activity_detail(
     if detail is None:
         raise HTTPException(status_code=404, detail="Activity not found")
     return detail
-
-
-def _notify_new_activity(conn) -> None:
-    """Notify about the newest activity after a sync that added rows.
-
-    The sync result does not list new ids, so we use the newest activity by
-    ``start_date_local`` (tie-broken by id): a full import can add older
-    history, but the activity worth rating is still the most recent one.
-    Best-effort: a notifier failure must never change the sync response.
-    """
-    try:
-        row = conn.execute(
-            "SELECT id, name FROM activities "
-            "ORDER BY start_date_local DESC, id DESC LIMIT 1"
-        ).fetchone()
-        if row is None:
-            return
-        name = row["name"] or "Sortie"
-        app.state.notify(
-            "Nouvelle sortie",
-            f"{name} — note ton RPE",
-            f"http://localhost:8765/?rpe={row['id']}",
-        )
-    except Exception:
-        pass
 
 
 @app.post("/api/sync")
