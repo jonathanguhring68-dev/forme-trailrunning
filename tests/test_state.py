@@ -250,6 +250,66 @@ def test_build_state_accepts_datetime_today(tmp_path):
     conn.close()
 
 
+def test_pending_is_capped_to_seven_newest(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    rows = [
+        _activity(
+            i,
+            day="2026-12-10",
+            start_date_local=f"2026-12-10T{7 + i:02d}:00:00+01:00",
+            moving_time_s=1800,
+        )
+        for i in range(1, 10)
+    ]
+    db.upsert_activities(conn, rows)
+
+    st = state.build_state(conn, days=30, today=TODAY)
+
+    assert [a["id"] for a in st["pending"]] == [9, 8, 7, 6, 5, 4, 3]
+    conn.close()
+
+
+def test_activity_dict_exposes_feedback_note(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    _seed(conn)
+    db.upsert_feedback(conn, 1, 5, "jambes lourdes", "2026-12-10T10:00:00Z")
+
+    st = state.build_state(conn, days=45, today=TODAY)
+
+    activity = next(a for a in st["activities"] if a["id"] == 1)
+    assert activity["rpe"] == 5
+    assert activity["note"] == "jambes lourdes"
+    conn.close()
+
+
+def test_build_activity_detail_returns_activity_wellness_and_route(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    db.upsert_activities(
+        conn,
+        [_activity(1, summary_polyline="_p~iF~ps|U_ulLnnqC_mqNvxq`@")],
+    )
+    db.upsert_feedback(conn, 1, 6, "ok", "2026-12-10T10:00:00Z")
+    db.upsert_wellness(
+        conn,
+        "2026-12-10",
+        {"sleep": 3, "fatigue": 2, "soreness": 1, "stress": 2, "mood": 4, "note": "fin"},
+        "2026-12-10T10:00:00Z",
+    )
+
+    detail = state.build_activity_detail(conn, 1)
+
+    assert detail["activity"]["id"] == 1
+    assert detail["activity"]["rpe"] == 6
+    assert detail["activity"]["note"] == "ok"
+    assert detail["wellness"]["sleep"] == 3
+    assert detail["wellness"]["note"] == "fin"
+    assert detail["route"][0] == [38.5, -120.2]
+    assert state.build_activity_detail(conn, 999) is None
+    conn.close()
+
+
 def test_build_state_projection_14_points_and_repos_fresher_than_maintien(tmp_path):
     conn = db.connect(tmp_path / "test.sqlite")
     _seed(conn)

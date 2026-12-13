@@ -11,7 +11,7 @@ import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from strava_forme import alerts, config, db, load, wellness
+from strava_forme import alerts, config, db, geo, load, wellness
 
 
 def _iso_week(day: str) -> str:
@@ -51,6 +51,7 @@ def build_state(
             "source": item.source,
             "rated": item.rated,
             "rpe": entry["rpe"] if entry is not None else None,
+            "note": entry["note"] if entry is not None else None,
         }
 
     # KPI: today / current ISO week / current month (local day field).
@@ -95,6 +96,7 @@ def build_state(
         pending.append(_activity_dict(activity, per_activity[activity["id"]]))
     # newest first
     pending.sort(key=lambda a: (a["day"], a["start_date_local"], a["id"]), reverse=True)
+    pending = pending[: config.PENDING_MAX]
 
     # Activities list: recent, newest first.
     activity_list = [_activity_dict(a, per_activity[a["id"]]) for a in activities]
@@ -183,6 +185,50 @@ def _activity_dict(activity: Any, meta: dict[str, Any]) -> dict[str, Any]:
         "elevation_m": float(activity["elevation_m"]),
         "load": meta["load"],
         "rpe": meta["rpe"],
+        "note": meta["note"],
         "source": meta["source"],
         "rated": meta["rated"],
+    }
+
+
+_WELLNESS_DETAIL_KEYS = ("sleep", "fatigue", "soreness", "stress", "mood", "note")
+
+
+def build_activity_detail(
+    conn: sqlite3.Connection, activity_id: int
+) -> dict[str, Any] | None:
+    """Build the per-activity detail payload: activity, wellness and route.
+
+    ``None`` when the activity does not exist so the API can answer 404.
+    ``wellness`` is ``None`` when the day has no report; ``route`` is ``None``
+    when the stored polyline is missing or degenerate.
+    """
+    activity = db.get_activity(conn, activity_id)
+    if activity is None:
+        return None
+
+    feedback = db.get_feedback(conn)
+    entry = feedback.get(activity_id)
+    item = load.daily_loads(
+        [activity], feedback, fallback_factor=config.FALLBACK_FACTOR
+    )[0]
+    meta = {
+        "load": item.load,
+        "source": item.source,
+        "rated": item.rated,
+        "rpe": entry["rpe"] if entry is not None else None,
+        "note": entry["note"] if entry is not None else None,
+    }
+
+    wellness_row = db.get_wellness_day(conn, activity["day"])
+    wellness_detail = (
+        {key: wellness_row.get(key) for key in _WELLNESS_DETAIL_KEYS}
+        if wellness_row is not None
+        else None
+    )
+
+    return {
+        "activity": _activity_dict(activity, meta),
+        "wellness": wellness_detail,
+        "route": geo.route_points(activity["summary_polyline"]),
     }

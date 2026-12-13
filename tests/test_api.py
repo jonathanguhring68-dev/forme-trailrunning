@@ -347,6 +347,39 @@ def test_post_sync_notifies_about_newest_activity(env):
     assert url == "http://localhost:8765/?rpe=1"
 
 
+def test_get_activity_detail_returns_route_and_feedback(env):
+    client, db_path = env
+    _seed(db_path, [_activity(1, summary_polyline="_p~iF~ps|U_ulLnnqC_mqNvxq`@")])
+
+    body = client.get("/api/activities/1").json()
+    assert body["activity"]["distance_km"] == 5.0
+    assert body["activity"]["rpe"] is None
+    assert body["wellness"] is None
+    assert body["route"] == [[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]]
+
+    client.post(
+        "/api/feedback",
+        json={"activity_id": 1, "rpe": 6, "sleep": 3, "note": "ok"},
+    )
+    body = client.get("/api/activities/1").json()
+    assert body["activity"]["rpe"] == 6
+    assert body["activity"]["note"] == "ok"
+    assert body["wellness"]["sleep"] == 3
+
+
+def test_get_activity_detail_without_polyline_has_null_route(env):
+    client, db_path = env
+    _seed(db_path, [_activity(2)])
+
+    body = client.get("/api/activities/2").json()
+    assert body["route"] is None
+
+
+def test_get_activity_detail_returns_404_for_unknown(env):
+    client, _db_path = env
+    assert client.get("/api/activities/999").status_code == 404
+
+
 def test_post_sync_notifier_failure_does_not_break_sync(env):
     client, _db_path = env
 

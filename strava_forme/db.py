@@ -110,6 +110,14 @@ def get_activities(
     return cur.fetchall()
 
 
+def get_activity(
+    conn: sqlite3.Connection, activity_id: int
+) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM activities WHERE id = ?", (activity_id,)
+    ).fetchone()
+
+
 def get_feedback(conn: sqlite3.Connection) -> dict[int, dict]:
     rows = conn.execute(
         "SELECT activity_id, rpe, note, created_at, updated_at FROM feedback"
@@ -181,6 +189,13 @@ def get_wellness(conn: sqlite3.Connection, since_day: str) -> dict[str, dict]:
         (since_day,),
     ).fetchall()
     return {row["day"]: dict(row) for row in rows}
+
+
+def get_wellness_day(conn: sqlite3.Connection, day: str) -> dict | None:
+    row = conn.execute(
+        "SELECT * FROM wellness_day WHERE day = ?", (day,)
+    ).fetchone()
+    return dict(row) if row is not None else None
 
 
 def get_state(conn: sqlite3.Connection, key: str) -> str | None:

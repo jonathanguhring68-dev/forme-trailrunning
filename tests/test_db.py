@@ -64,6 +64,33 @@ def test_upsert_activities_stores_summary_polyline(tmp_path):
     conn.close()
 
 
+def test_get_activity_returns_row_and_none_for_unknown(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    db.upsert_activities(conn, [_activity(1, name="Morning Run")])
+
+    row = db.get_activity(conn, 1)
+    assert row["id"] == 1
+    assert row["name"] == "Morning Run"
+    assert db.get_activity(conn, 999) is None
+    conn.close()
+
+
+def test_get_wellness_day_returns_dict_and_none_for_missing(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    db.upsert_wellness(
+        conn, "2026-12-09", {"sleep": 3, "fatigue": 2, "mood": 4, "note": "ok"},
+        "2026-12-09T10:00:00Z",
+    )
+
+    row = db.get_wellness_day(conn, "2026-12-09")
+    assert row["sleep"] == 3
+    assert row["note"] == "ok"
+    assert db.get_wellness_day(conn, "2026-12-08") is None
+    conn.close()
+
+
 def test_init_db_creates_tables(tmp_path):
     conn = db.connect(tmp_path / "test.sqlite")
     db.init_db(conn)

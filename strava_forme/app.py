@@ -80,6 +80,16 @@ async def get_pending(conn=Depends(get_conn)) -> dict[str, Any]:
     return {"pending": result["pending"]}
 
 
+@app.get("/api/activities/{activity_id}")
+async def get_activity_detail(
+    activity_id: int, conn=Depends(get_conn)
+) -> dict[str, Any]:
+    detail = state.build_activity_detail(conn, activity_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Activity not found")
+    return detail
+
+
 def _notify_new_activity(conn) -> None:
     """Notify about the newest activity after a sync that added rows.
 
