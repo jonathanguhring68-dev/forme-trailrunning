@@ -17,10 +17,51 @@ def _activity(activity_id=1, **overrides):
         "elevation_m": 50.0,
         "suffer_score": 42,
         "average_hr": 145.0,
+        "summary_polyline": None,
         "raw_json": "{}",
     }
     row.update(overrides)
     return row
+
+
+def test_init_db_migrates_existing_activities_table(tmp_path):
+    conn = db.connect(tmp_path / "old.sqlite")
+    conn.executescript(
+        """
+        CREATE TABLE activities (
+          id INTEGER PRIMARY KEY, day TEXT NOT NULL, start_date TEXT NOT NULL,
+          start_date_local TEXT NOT NULL, name TEXT, sport TEXT NOT NULL,
+          distance_m REAL NOT NULL DEFAULT 0,
+          moving_time_s INTEGER NOT NULL DEFAULT 0,
+          elapsed_time_s INTEGER NOT NULL DEFAULT 0,
+          elevation_m REAL NOT NULL DEFAULT 0,
+          suffer_score INTEGER, average_hr REAL, raw_json TEXT);
+        """
+    )
+    conn.execute(
+        "INSERT INTO activities (id, day, start_date, start_date_local, sport) "
+        "VALUES (1, '2026-12-09', 'a', 'b', 'Run')"
+    )
+    conn.commit()
+
+    db.init_db(conn)
+    db.init_db(conn)  # idempotent
+
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(activities)")}
+    assert "summary_polyline" in columns
+    assert conn.execute("SELECT COUNT(*) FROM activities").fetchone()[0] == 1
+    conn.close()
+
+
+def test_upsert_activities_stores_summary_polyline(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    db.upsert_activities(conn, [_activity(1, summary_polyline="_p~iF~ps|U")])
+    got = conn.execute(
+        "SELECT summary_polyline FROM activities WHERE id = 1"
+    ).fetchone()[0]
+    assert got == "_p~iF~ps|U"
+    conn.close()
 
 
 def test_init_db_creates_tables(tmp_path):

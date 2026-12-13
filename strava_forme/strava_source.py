@@ -26,6 +26,7 @@ class ActivityRow:
     elevation_m: float
     suffer_score: int | None
     average_hr: float | None
+    summary_polyline: str | None = None
 
 
 def _as_datetime(value: datetime | str) -> datetime:
@@ -58,6 +59,9 @@ def to_row(activity: SummaryActivity) -> ActivityRow:
         elevation_m=activity.total_elevation_gain,
         suffer_score=activity.suffer_score,
         average_hr=activity.average_heartrate,
+        summary_polyline=(
+            activity.map.summary_polyline if activity.map is not None else None
+        ),
     )
 
 

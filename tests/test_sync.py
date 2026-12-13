@@ -116,6 +116,33 @@ def test_to_row_maps_summary_activity():
     )
 
 
+def test_to_row_reads_summary_polyline():
+    from strava_mcp.models import PolylineMap
+
+    activity = _summary(1, datetime(2026, 12, 9, 8, 0, tzinfo=timezone.utc))
+    activity.map = PolylineMap(id="m1", summary_polyline="_p~iF~ps|U")
+    assert to_row(activity).summary_polyline == "_p~iF~ps|U"
+
+
+def test_to_row_without_map_has_no_polyline():
+    activity = _summary(1, datetime(2026, 12, 9, 8, 0, tzinfo=timezone.utc))
+    assert to_row(activity).summary_polyline is None
+
+
+def test_sync_stores_summary_polyline(tmp_path):
+    conn = _connection(tmp_path)
+
+    async def fake_fetch(after):
+        return [_row(1, summary_polyline="_p~iF~ps|U")]
+
+    asyncio.run(sync(conn, fetch=fake_fetch))
+    got = conn.execute(
+        "SELECT summary_polyline FROM activities WHERE id = 1"
+    ).fetchone()[0]
+    assert got == "_p~iF~ps|U"
+    conn.close()
+
+
 def test_sync_is_incremental(tmp_path):
     conn = _connection(tmp_path)
     rows = [_row(1), _row(2, day="2026-12-08")]

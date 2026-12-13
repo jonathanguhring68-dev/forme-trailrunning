@@ -22,6 +22,7 @@ def _activity(activity_id=1, **overrides):
         "elevation_m": 50.0,
         "suffer_score": 42,
         "average_hr": 145.0,
+        "summary_polyline": None,
         "raw_json": "{}",
     }
     row.update(overrides)

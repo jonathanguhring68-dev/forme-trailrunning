@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS activities (
   start_date_local TEXT NOT NULL, name TEXT, sport TEXT NOT NULL,
   distance_m REAL NOT NULL DEFAULT 0, moving_time_s INTEGER NOT NULL DEFAULT 0,
   elapsed_time_s INTEGER NOT NULL DEFAULT 0, elevation_m REAL NOT NULL DEFAULT 0,
-  suffer_score INTEGER, average_hr REAL, raw_json TEXT);
+  suffer_score INTEGER, average_hr REAL, summary_polyline TEXT, raw_json TEXT);
 CREATE INDEX IF NOT EXISTS idx_activities_day ON activities(day);
 CREATE TABLE IF NOT EXISTS feedback (
   activity_id INTEGER PRIMARY KEY REFERENCES activities(id) ON DELETE CASCADE,
@@ -35,6 +35,7 @@ _ACTIVITY_COLUMNS = [
     "elevation_m",
     "suffer_score",
     "average_hr",
+    "summary_polyline",
     "raw_json",
 ]
 
@@ -42,11 +43,11 @@ _UPSERT_ACTIVITY_SQL = """
 INSERT INTO activities (
   id, day, start_date, start_date_local, name, sport,
   distance_m, moving_time_s, elapsed_time_s, elevation_m,
-  suffer_score, average_hr, raw_json
+  suffer_score, average_hr, summary_polyline, raw_json
 ) VALUES (
   :id, :day, :start_date, :start_date_local, :name, :sport,
   :distance_m, :moving_time_s, :elapsed_time_s, :elevation_m,
-  :suffer_score, :average_hr, :raw_json
+  :suffer_score, :average_hr, :summary_polyline, :raw_json
 )
 ON CONFLICT(id) DO UPDATE SET
   day=excluded.day,
@@ -60,6 +61,7 @@ ON CONFLICT(id) DO UPDATE SET
   elevation_m=excluded.elevation_m,
   suffer_score=excluded.suffer_score,
   average_hr=excluded.average_hr,
+  summary_polyline=excluded.summary_polyline,
   raw_json=excluded.raw_json
 """
 
@@ -73,8 +75,15 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
     return conn
 
 
+def _migrate(conn: sqlite3.Connection) -> None:
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(activities)")}
+    if "summary_polyline" not in columns:
+        conn.execute("ALTER TABLE activities ADD COLUMN summary_polyline TEXT")
+
+
 def init_db(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    _migrate(conn)
     conn.commit()
 
 
