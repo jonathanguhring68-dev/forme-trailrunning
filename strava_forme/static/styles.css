@@ -371,6 +371,23 @@ tbody tr:hover td {
   background: #fafafa;
 }
 
+tbody tr.activity-row {
+  cursor: pointer;
+}
+
+tbody tr.activity-row:hover td {
+  background: #fff7ed;
+}
+
+tbody tr.activity-row:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: -2px;
+}
+
+tbody tr.activity-row:focus-visible td {
+  background: #fff7ed;
+}
+
 td.cell-name {
   max-width: 320px;
   overflow: hidden;
@@ -380,6 +397,29 @@ td.cell-name {
 
 td.cell-rpe.is-empty {
   color: #9ca3af;
+}
+
+.rpe-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--orange);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.rpe-btn:hover {
+  color: var(--orange-dark);
+  text-decoration: underline;
+}
+
+.rpe-btn:focus-visible {
+  outline: 3px solid rgba(252, 76, 2, 0.35);
+  outline-offset: 1px;
 }
 
 td.empty {
@@ -622,6 +662,70 @@ td.empty {
   font-weight: 400;
 }
 
+.rpe-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fff7ed;
+}
+
+.rpe-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rpe-stat-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.rpe-stat-value {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.rpe-map {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 170px;
+  margin-top: 12px;
+  padding: 8px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.rpe-map svg {
+  display: block;
+  width: 100%;
+  height: 180px;
+}
+
+.rpe-map-empty {
+  margin: 0;
+  padding: 24px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.rpe-map-legend {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
 .rpe-hint {
   margin: 4px 0 0;
   color: var(--muted);
@@ -807,6 +911,10 @@ td.empty {
 @media (max-width: 440px) {
   .kpis {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rpe-map svg {
+    height: 150px;
   }
 }
 

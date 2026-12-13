@@ -301,6 +301,13 @@ def test_index_with_rpe_query_returns_200_and_contains_dialog(env):
     assert 'id="rpe-dialog"' in response.text
 
 
+def test_index_exposes_rich_rpe_dialog_markup():
+    client = TestClient(app)
+    html = client.get("/").text
+    assert 'id="rpe-stats"' in html
+    assert 'id="rpe-map"' in html
+
+
 def test_startup_initialises_schema_in_empty_data_dir(tmp_path, monkeypatch):
     db_path = tmp_path / "fresh" / "strava_forme.sqlite"
     monkeypatch.setattr("strava_forme.config.DB_PATH", db_path)

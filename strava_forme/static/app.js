@@ -59,6 +59,8 @@
     rpeDialog: document.getElementById("rpe-dialog"),
     rpeForm: document.getElementById("rpe-form"),
     rpeActivity: document.getElementById("rpe-activity"),
+    rpeStats: document.getElementById("rpe-stats"),
+    rpeMap: document.getElementById("rpe-map"),
     rpeError: document.getElementById("rpe-error"),
     rpeSave: document.getElementById("rpe-save"),
     rpeLater: document.getElementById("rpe-later"),
@@ -77,6 +79,10 @@
   var pendingIds = [];
   var currentRpeId = null;
   var rpeSaving = false;
+  // Incremented on every open/close so a late detail response is never applied.
+  var detailSeq = 0;
+  // Consumed once by handlePending so a deep link does not reopen a rated ride.
+  var deepLinkId = readRpeParam();
 
   function formatKm(value) {
     return KM.format(Number(value) || 0);
@@ -487,6 +493,12 @@
     activities.forEach(function (activity) {
       var row = document.createElement("tr");
       row.dataset.activityId = String(activity.id);
+      row.classList.add("activity-row");
+      row.tabIndex = 0;
+      row.setAttribute(
+        "aria-label",
+        "Noter ou modifier " + (activity.name || "cette sortie")
+      );
       appendCell(row, formatDay(activity.day), "cell-day");
       appendCell(row, activity.name || "—", "cell-name");
       appendCell(row, sportLabel(activity.sport), "cell-sport");
@@ -498,11 +510,22 @@
         "cell-num"
       );
       var unrated = activity.rpe === null || activity.rpe === undefined;
-      appendCell(
+      var rpeCell = appendCell(
         row,
-        unrated ? "—" : String(activity.rpe),
+        "",
         "cell-num cell-rpe" + (unrated ? " is-empty" : "")
       );
+      var rpeButton = document.createElement("button");
+      rpeButton.type = "button";
+      rpeButton.className = "rpe-btn";
+      rpeButton.textContent = unrated ? "Noter" : String(activity.rpe);
+      rpeButton.title = unrated ? "Noter" : "Modifier le RPE";
+      rpeButton.setAttribute(
+        "aria-label",
+        (unrated ? "Noter" : "Modifier le RPE de") +
+          " " + (activity.name || "cette sortie")
+      );
+      rpeCell.appendChild(rpeButton);
       fragment.appendChild(row);
     });
     els.activities.appendChild(fragment);
@@ -550,13 +573,38 @@
     }
   }
 
+  function normalizedId(value) {
+    if (value === null || value === undefined) return null;
+    var text = String(value);
+    return text === "" ? null : text;
+  }
+
   function findPending(pending, id) {
-    if (id === null || id === undefined) return null;
-    var wanted = String(id);
+    var wanted = normalizedId(id);
+    if (wanted === null) return null;
     for (var i = 0; i < pending.length; i += 1) {
       if (String(pending[i].id) === wanted) return pending[i];
     }
     return null;
+  }
+
+  function findActivity(activities, id) {
+    var wanted = normalizedId(id);
+    if (wanted === null || !Array.isArray(activities)) return null;
+    for (var i = 0; i < activities.length; i += 1) {
+      if (activities[i] && String(activities[i].id) === wanted) {
+        return activities[i];
+      }
+    }
+    return null;
+  }
+
+  function activityIdFromTarget(target) {
+    if (!target || typeof target.closest !== "function") return null;
+    var row = target.closest("tr[data-activity-id]");
+    if (!row) return null;
+    if (!els.activities || !els.activities.contains(row)) return null;
+    return row.getAttribute("data-activity-id");
   }
 
   function clearRpeError() {
@@ -581,17 +629,47 @@
     clearRpeError();
   }
 
+  function statCell(label, value) {
+    var cell = document.createElement("div");
+    cell.className = "rpe-stat";
+    var labelElement = document.createElement("span");
+    labelElement.className = "rpe-stat-label";
+    labelElement.textContent = label;
+    cell.appendChild(labelElement);
+    var valueElement = document.createElement("span");
+    valueElement.className = "rpe-stat-value";
+    valueElement.textContent = value;
+    cell.appendChild(valueElement);
+    return cell;
+  }
+
   function fillRpeActivity(activity) {
-    if (!els.rpeActivity) return;
-    els.rpeActivity.textContent = "";
-    var name = document.createElement("strong");
-    name.textContent = activity.name ? String(activity.name) : "Sortie";
-    els.rpeActivity.appendChild(name);
-    var meta = document.createElement("span");
-    meta.className = "rpe-activity-meta";
-    meta.textContent =
-      " · " + formatDay(activity.day) + " · " + sportLabel(activity.sport);
-    els.rpeActivity.appendChild(meta);
+    if (els.rpeActivity) {
+      els.rpeActivity.textContent = "";
+      var name = document.createElement("strong");
+      name.textContent = activity.name ? String(activity.name) : "Sortie";
+      els.rpeActivity.appendChild(name);
+      var meta = document.createElement("span");
+      meta.className = "rpe-activity-meta";
+      meta.textContent =
+        " · " + formatDay(activity.day) + " · " + sportLabel(activity.sport);
+      els.rpeActivity.appendChild(meta);
+    }
+
+    if (!els.rpeStats) return;
+    els.rpeStats.textContent = "";
+    els.rpeStats.appendChild(
+      statCell("Distance", formatKm(activity.distance_km) + " km")
+    );
+    els.rpeStats.appendChild(
+      statCell(
+        "D+",
+        INTEGER.format(Number(activity.elevation_m) || 0) + " m"
+      )
+    );
+    els.rpeStats.appendChild(
+      statCell("Durée", formatDuration(activity.moving_time_s))
+    );
   }
 
   function openRpeDialog(activity) {
@@ -607,6 +685,7 @@
   }
 
   function closeRpeDialog() {
+    detailSeq += 1;
     currentRpeId = null;
     if (!els.rpeDialog) return;
     if (typeof els.rpeDialog.close === "function") {
@@ -616,32 +695,264 @@
     }
   }
 
+  function svgElement(name, attributes) {
+    var element = document.createElementNS("http://www.w3.org/2000/svg", name);
+    Object.keys(attributes).forEach(function (key) {
+      element.setAttribute(key, String(attributes[key]));
+    });
+    return element;
+  }
+
+  function finiteCoordinate(value) {
+    if (typeof value === "number") {
+      return Number.isFinite(value) ? value : null;
+    }
+    if (typeof value === "string" && value.trim() !== "") {
+      var parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+    return null;
+  }
+
+  function roundCoordinate(value) {
+    return Math.round(value * 10) / 10;
+  }
+
+  function buildRouteSvg(points) {
+    if (!Array.isArray(points) || points.length < 2) return null;
+
+    var coords = [];
+    for (var i = 0; i < points.length; i += 1) {
+      var point = points[i];
+      if (!Array.isArray(point) || point.length < 2) return null;
+      var lat = finiteCoordinate(point[0]);
+      var lon = finiteCoordinate(point[1]);
+      if (lat === null || lon === null) return null;
+      coords.push([lat, lon]);
+    }
+    if (coords.length < 2) return null;
+
+    var width = 600;
+    var height = 280;
+    var pad = 20;
+    var minLat = Infinity;
+    var maxLat = -Infinity;
+    var minLon = Infinity;
+    var maxLon = -Infinity;
+    coords.forEach(function (point) {
+      if (point[0] < minLat) minLat = point[0];
+      if (point[0] > maxLat) maxLat = point[0];
+      if (point[1] < minLon) minLon = point[1];
+      if (point[1] > maxLon) maxLon = point[1];
+    });
+
+    var latSpan = maxLat - minLat;
+    var lonSpan = maxLon - minLon;
+    // A degenerate bounding box must never divide by zero.
+    var span = Math.max(latSpan, lonSpan) || 1e-9;
+    var innerWidth = width - pad * 2;
+    var innerHeight = height - pad * 2;
+    var scale = Math.min(innerWidth, innerHeight) / span;
+    var offsetX = pad + (innerWidth - lonSpan * scale) / 2;
+    var offsetY = pad + (innerHeight - latSpan * scale) / 2;
+
+    function project(item) {
+      return [
+        roundCoordinate(offsetX + (item[1] - minLon) * scale),
+        // Latitude grows upwards while SVG y grows downwards.
+        roundCoordinate(offsetY + (maxLat - item[0]) * scale)
+      ];
+    }
+
+    var projected = coords.map(project);
+    var path = projected
+      .map(function (item) {
+        return item[0] + " " + item[1];
+      })
+      .join(" L ");
+
+    var svg = svgElement("svg", {
+      viewBox: "0 0 " + width + " " + height,
+      preserveAspectRatio: "xMidYMid meet",
+      focusable: "false"
+    });
+    svg.setAttribute("aria-hidden", "true");
+    svg.appendChild(
+      svgElement("path", {
+        d: "M " + path,
+        fill: "none",
+        stroke: "#fc4c02",
+        "stroke-width": 4,
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round"
+      })
+    );
+
+    var start = projected[0];
+    var end = projected[projected.length - 1];
+    svg.appendChild(
+      svgElement("circle", {
+        cx: start[0],
+        cy: start[1],
+        r: 7,
+        fill: "#15803d"
+      })
+    );
+    svg.appendChild(
+      svgElement("circle", {
+        cx: end[0],
+        cy: end[1],
+        r: 7,
+        fill: "#9a3412"
+      })
+    );
+    return svg;
+  }
+
+  function renderRouteMessage(message) {
+    if (!els.rpeMap) return;
+    els.rpeMap.textContent = "";
+    var paragraph = document.createElement("p");
+    paragraph.className = "rpe-map-empty";
+    paragraph.textContent = message;
+    els.rpeMap.appendChild(paragraph);
+  }
+
+  function renderRoute(activity, route) {
+    if (!els.rpeMap) return;
+    els.rpeMap.textContent = "";
+    var svg = buildRouteSvg(route);
+    if (svg) {
+      els.rpeMap.appendChild(svg);
+      var legend = document.createElement("p");
+      legend.className = "rpe-map-legend";
+      legend.textContent = "Départ · Arrivée";
+      els.rpeMap.appendChild(legend);
+      return;
+    }
+
+    var empty = document.createElement("p");
+    empty.className = "rpe-map-empty";
+    var sport = activity && activity.sport ? String(activity.sport) : "";
+    empty.textContent =
+      sport === "VirtualRun"
+        ? "Sortie sur tapis — pas de tracé GPS."
+        : "Pas de tracé GPS pour cette sortie.";
+    els.rpeMap.appendChild(empty);
+  }
+
+  async function fetchDetail(id) {
+    var response = await fetch(
+      "/api/activities/" + encodeURIComponent(String(id)),
+      { headers: { Accept: "application/json" } }
+    );
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    return response.json();
+  }
+
+  function setSelectValue(element, value) {
+    if (!element) return;
+    if (value === null || value === undefined || value === "") {
+      element.value = "";
+      return;
+    }
+    element.value = String(value);
+  }
+
+  function applyDetail(detail) {
+    if (!detail || typeof detail !== "object") return;
+    var activity =
+      detail.activity && typeof detail.activity === "object"
+        ? detail.activity
+        : {};
+
+    var rpe = activity.rpe;
+    if (rpe !== null && rpe !== undefined) {
+      var radio = els.rpeForm
+        ? els.rpeForm.querySelector(
+            'input[name="rpe"][value="' + String(rpe) + '"]'
+          )
+        : null;
+      if (radio) radio.checked = true;
+    }
+
+    if (els.rpeNote) {
+      els.rpeNote.value = activity.note ? String(activity.note) : "";
+    }
+
+    var wellness =
+      detail.wellness && typeof detail.wellness === "object"
+        ? detail.wellness
+        : {};
+    setSelectValue(els.rpeSleep, wellness.sleep);
+    setSelectValue(els.rpeFatigue, wellness.fatigue);
+    setSelectValue(els.rpeSoreness, wellness.soreness);
+    setSelectValue(els.rpeStress, wellness.stress);
+    setSelectValue(els.rpeMood, wellness.mood);
+
+    renderRoute(activity, detail.route);
+  }
+
+  function openActivity(activity) {
+    if (!activity || activity.id === null || activity.id === undefined) return;
+    var wantedId = String(activity.id);
+    detailSeq += 1;
+    var token = detailSeq;
+    openRpeDialog(activity);
+    renderRouteMessage("Chargement du tracé…");
+
+    fetchDetail(wantedId)
+      .then(function (detail) {
+        if (token !== detailSeq) return;
+        if (!els.rpeDialog || !els.rpeDialog.open) return;
+        if (currentRpeId !== wantedId) return;
+        applyDetail(detail);
+      })
+      .catch(function () {
+        if (token !== detailSeq) return;
+        if (!els.rpeDialog || !els.rpeDialog.open) return;
+        if (currentRpeId !== wantedId) return;
+        renderRouteMessage(
+          "Détail indisponible — tu peux quand même noter la sortie."
+        );
+      });
+  }
+
   function handlePending(state, preferredId) {
-    var pending =
-      state && Array.isArray(state.pending) ? state.pending : [];
+    var pending = state && Array.isArray(state.pending) ? state.pending : [];
+    var activities =
+      state && Array.isArray(state.activities) ? state.activities : [];
     pendingIds = pending.map(function (activity) {
       return String(activity.id);
     });
+
+    var wanted = normalizedId(preferredId);
+    if (wanted === null) wanted = normalizedId(deepLinkId);
+    // Deep links are consumed once: a rated activity must not reopen on reload.
+    deepLinkId = null;
+
+    // A background reload (e.g. after sync) must not wipe values being typed.
+    if (els.rpeDialog && els.rpeDialog.open && currentRpeId !== null) {
+      return;
+    }
+
+    if (wanted !== null) {
+      var target = findPending(pending, wanted);
+      if (!target) target = findActivity(activities, wanted);
+      if (target) {
+        openActivity(target);
+        return;
+      }
+      // Unknown id: do not silently open an unrelated ride.
+      closeRpeDialog();
+      return;
+    }
 
     if (pending.length === 0) {
       closeRpeDialog();
       return;
     }
-
-    // A background reload (e.g. after sync) must not wipe values being typed.
-    if (
-      els.rpeDialog &&
-      els.rpeDialog.open &&
-      currentRpeId !== null &&
-      pendingIds.indexOf(currentRpeId) !== -1
-    ) {
-      return;
-    }
-
-    var target = findPending(pending, preferredId);
-    if (!target) target = findPending(pending, readRpeParam());
-    if (!target) target = pending[0];
-    openRpeDialog(target);
+    openActivity(pending[0]);
   }
 
   function selectInt(element) {
@@ -678,11 +989,13 @@
       return;
     }
 
+    // Stay on the next pending ride. An out-of-window activity is not in
+    // pendingIds, so nextId stays null and the next pass opens pending[0].
     var savedIndex = pendingIds.indexOf(currentRpeId);
-    var nextId =
-      savedIndex >= 0 && savedIndex + 1 < pendingIds.length
-        ? pendingIds[savedIndex + 1]
-        : null;
+    var nextId = null;
+    if (savedIndex !== -1 && savedIndex + 1 < pendingIds.length) {
+      nextId = pendingIds[savedIndex + 1];
+    }
 
     rpeSaving = true;
     clearRpeError();
@@ -797,8 +1110,33 @@
     }
   }
 
+  function onActivitiesClick(event) {
+    var id = activityIdFromTarget(event.target);
+    if (id === null) return;
+    var activity = findActivity(currentState && currentState.activities, id);
+    if (activity) openActivity(activity);
+  }
+
+  function onActivitiesKeydown(event) {
+    if (event.key !== "Enter" && event.key !== " " && event.key !== "Spacebar") {
+      return;
+    }
+    var id = activityIdFromTarget(event.target);
+    if (id === null) return;
+    // A focused button already activates on Enter/Space and its click bubbles
+    // to the row: only activate the row itself so nothing opens twice.
+    if (event.target !== event.target.closest("tr[data-activity-id]")) return;
+    event.preventDefault();
+    var activity = findActivity(currentState && currentState.activities, id);
+    if (activity) openActivity(activity);
+  }
+
   if (els.scenarioSwitch) {
     els.scenarioSwitch.addEventListener("click", onScenarioClick);
+  }
+  if (els.activities) {
+    els.activities.addEventListener("click", onActivitiesClick);
+    els.activities.addEventListener("keydown", onActivitiesKeydown);
   }
   if (els.rpeForm) {
     els.rpeForm.addEventListener("submit", onRpeSave);
@@ -809,10 +1147,12 @@
   if (els.rpeDialog) {
     // Esc closes the dialog (same as « Plus tard »); it reopens on reload.
     els.rpeDialog.addEventListener("cancel", function () {
+      detailSeq += 1;
       currentRpeId = null;
       clearRpeError();
     });
     els.rpeDialog.addEventListener("close", function () {
+      detailSeq += 1;
       currentRpeId = null;
     });
   }
