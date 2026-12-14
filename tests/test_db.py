@@ -136,3 +136,72 @@ def test_upsert_activities_preserves_feedback(tmp_path):
     name = conn.execute("SELECT name FROM activities WHERE id = 1").fetchone()[0]
     assert name == "Resynced"
     conn.close()
+
+
+def test_planned_session_crud_roundtrip(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    now = "2026-12-14T10:00:00+00:00"
+    session_id = db.insert_planned_session(
+        conn,
+        {
+            "day": "2026-12-15",
+            "start_time": "08:30",
+            "sport": "Run",
+            "name": "Footing",
+            "duration_s": 3000,
+            "distance_m": 8000.0,
+            "elevation_m": 120.0,
+            "target_rpe": 4,
+            "note": "facile",
+        },
+        now,
+    )
+
+    row = db.get_planned_session(conn, session_id)
+    assert row["source"] == "manual"
+    assert row["target_rpe"] == 4
+    assert row["edited"] == 0 and row["deleted"] == 0
+
+    updated = db.update_planned_session(
+        conn, session_id, {"day": "2026-12-16", "target_rpe": 6}, now
+    )
+    assert updated is True
+    assert db.get_planned_session(conn, session_id)["day"] == "2026-12-16"
+    assert db.get_planned_session(conn, session_id)["target_rpe"] == 6
+
+    rows = db.get_planned_sessions(conn, "2026-12-14", "2026-12-20")
+    assert [row["id"] for row in rows] == [session_id]
+
+    assert db.delete_planned_session(conn, session_id) is True
+    assert db.get_planned_session(conn, session_id) is None
+    assert db.delete_planned_session(conn, session_id) is False
+    conn.close()
+
+
+def test_delete_coros_session_is_logical_and_hidden(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    now = "2026-12-14T10:00:00+00:00"
+    conn.execute(
+        "INSERT INTO planned_sessions "
+        "(source, external_id, day, sport, name, created_at, updated_at) "
+        "VALUES ('coros', 'c-1', '2026-12-15', 'Run', 'Séance COROS', ?, ?)",
+        (now, now),
+    )
+    conn.commit()
+    row = conn.execute("SELECT id FROM planned_sessions").fetchone()
+
+    assert db.delete_planned_session(conn, row["id"]) is True
+
+    stored = db.get_planned_session(conn, row["id"])
+    assert stored["deleted"] == 1
+    assert db.get_planned_sessions(conn, "2026-12-14", "2026-12-20") == []
+    conn.close()
+
+
+def test_update_missing_planned_session_returns_false(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    assert db.update_planned_session(conn, 999, {"day": "2026-12-15"}, "now") is False
+    conn.close()

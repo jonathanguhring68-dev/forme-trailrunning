@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 
 from strava_forme import config
@@ -19,6 +20,28 @@ CREATE TABLE IF NOT EXISTS wellness_day (
   day TEXT PRIMARY KEY, sleep INTEGER, fatigue INTEGER, soreness INTEGER,
   stress INTEGER, mood INTEGER, note TEXT,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS planned_sessions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL,
+  external_id TEXT,
+  day TEXT NOT NULL,
+  start_time TEXT,
+  sport TEXT NOT NULL,
+  name TEXT,
+  duration_s INTEGER,
+  distance_m REAL,
+  elevation_m REAL,
+  target_rpe INTEGER,
+  planned_load REAL,
+  note TEXT,
+  raw_json TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  edited INTEGER NOT NULL DEFAULT 0,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(source, external_id)
+);
+CREATE INDEX IF NOT EXISTS idx_planned_day ON planned_sessions(day);
 CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -196,6 +219,109 @@ def get_wellness_day(conn: sqlite3.Connection, day: str) -> dict | None:
         "SELECT * FROM wellness_day WHERE day = ?", (day,)
     ).fetchone()
     return dict(row) if row is not None else None
+
+
+_PLANNED_FIELDS = [
+    "day",
+    "start_time",
+    "sport",
+    "name",
+    "duration_s",
+    "distance_m",
+    "elevation_m",
+    "target_rpe",
+    "note",
+]
+
+
+def get_planned_sessions(
+    conn: sqlite3.Connection, since_day: str, until_day: str
+) -> list[sqlite3.Row]:
+    return conn.execute(
+        """
+        SELECT * FROM planned_sessions
+        WHERE deleted = 0 AND day BETWEEN ? AND ?
+        ORDER BY day ASC, start_time ASC, id ASC
+        """,
+        (since_day, until_day),
+    ).fetchall()
+
+
+def get_planned_session(
+    conn: sqlite3.Connection, session_id: int
+) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM planned_sessions WHERE id = ?", (session_id,)
+    ).fetchone()
+
+
+def insert_planned_session(
+    conn: sqlite3.Connection, values: dict, now: str
+) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO planned_sessions (
+          source, external_id, day, start_time, sport, name,
+          duration_s, distance_m, elevation_m, target_rpe, note,
+          created_at, updated_at, edited, deleted
+        ) VALUES ('manual', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)
+        """,
+        (
+            values.get("day"),
+            values.get("start_time"),
+            values.get("sport"),
+            values.get("name"),
+            values.get("duration_s"),
+            values.get("distance_m"),
+            values.get("elevation_m"),
+            values.get("target_rpe"),
+            values.get("note"),
+            now,
+            now,
+        ),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def update_planned_session(
+    conn: sqlite3.Connection, session_id: int, values: dict, now: str
+) -> bool:
+    row = conn.execute(
+        "SELECT source FROM planned_sessions WHERE id = ?", (session_id,)
+    ).fetchone()
+    if row is None:
+        return False
+    assignments = [f"{field} = ?" for field in _PLANNED_FIELDS if field in values]
+    params = [values[field] for field in _PLANNED_FIELDS if field in values]
+    assignments.append("updated_at = ?")
+    params.append(now)
+    if row["source"] == "coros":
+        assignments.append("edited = 1")
+    params.append(session_id)
+    conn.execute(
+        f"UPDATE planned_sessions SET {', '.join(assignments)} WHERE id = ?",
+        params,
+    )
+    conn.commit()
+    return True
+
+
+def delete_planned_session(conn: sqlite3.Connection, session_id: int) -> bool:
+    row = conn.execute(
+        "SELECT source FROM planned_sessions WHERE id = ?", (session_id,)
+    ).fetchone()
+    if row is None:
+        return False
+    if row["source"] == "manual":
+        conn.execute("DELETE FROM planned_sessions WHERE id = ?", (session_id,))
+    else:
+        conn.execute(
+            "UPDATE planned_sessions SET deleted = 1, updated_at = ? WHERE id = ?",
+            (datetime.now(timezone.utc).isoformat(), session_id),
+        )
+    conn.commit()
+    return True
 
 
 def get_state(conn: sqlite3.Connection, key: str) -> str | None:
