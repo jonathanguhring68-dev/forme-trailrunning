@@ -200,6 +200,28 @@ def test_delete_coros_session_is_logical_and_hidden(tmp_path):
     conn.close()
 
 
+def test_update_coros_session_sets_edited_flag(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    now = "2026-12-14T10:00:00+00:00"
+    conn.execute(
+        "INSERT INTO planned_sessions "
+        "(source, external_id, day, sport, name, created_at, updated_at) "
+        "VALUES ('coros', 'c-2', '2026-12-15', 'Run', 'Séance COROS', ?, ?)",
+        (now, now),
+    )
+    conn.commit()
+    row = conn.execute("SELECT id FROM planned_sessions").fetchone()
+    assert db.get_planned_session(conn, row["id"])["edited"] == 0
+
+    assert db.update_planned_session(conn, row["id"], {"name": "Renommée"}, now) is True
+
+    stored = db.get_planned_session(conn, row["id"])
+    assert stored["name"] == "Renommée"
+    assert stored["edited"] == 1
+    conn.close()
+
+
 def test_update_missing_planned_session_returns_false(tmp_path):
     conn = db.connect(tmp_path / "test.sqlite")
     db.init_db(conn)
