@@ -226,6 +226,12 @@ def build_activity_detail(
         if wellness_row is not None
         else None
     )
+    # Rating a ride without filling any wellness field creates an all-null
+    # row; expose it as "no report" rather than a dict full of nulls.
+    if wellness_detail is not None and all(
+        value is None for value in wellness_detail.values()
+    ):
+        wellness_detail = None
 
     return {
         "activity": _activity_dict(activity, meta),

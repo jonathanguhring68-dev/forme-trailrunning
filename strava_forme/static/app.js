@@ -64,6 +64,7 @@
     banner: document.getElementById("banner"),
     rpeDialog: document.getElementById("rpe-dialog"),
     rpeForm: document.getElementById("rpe-form"),
+    rpeTitle: document.getElementById("rpe-title"),
     rpeActivity: document.getElementById("rpe-activity"),
     rpeStats: document.getElementById("rpe-stats"),
     rpeMap: document.getElementById("rpe-map"),
@@ -780,10 +781,18 @@
     );
   }
 
+  function setRpeTitle(rated) {
+    if (!els.rpeTitle) return;
+    els.rpeTitle.textContent = rated ? "Modifie ta note" : "Note ta sortie";
+  }
+
   function openRpeDialog(activity) {
     if (!els.rpeDialog || !els.rpeForm || !activity) return;
     currentRpeId = String(activity.id);
     resetRpeForm();
+    setRpeTitle(
+      Boolean(activity.rated) || (activity.rpe !== null && activity.rpe !== undefined)
+    );
     fillRpeActivity(activity);
     if (typeof els.rpeDialog.showModal === "function") {
       if (!els.rpeDialog.open) els.rpeDialog.showModal();
@@ -975,6 +984,9 @@
         : {};
 
     var rpe = activity.rpe;
+    setRpeTitle(
+      Boolean(activity.rated) || (rpe !== null && rpe !== undefined)
+    );
     if (rpe !== null && rpe !== undefined) {
       var radio = els.rpeForm
         ? els.rpeForm.querySelector(

@@ -330,3 +330,26 @@ def test_build_state_projection_14_points_and_repos_fresher_than_maintien(tmp_pa
     maintien_final_tsb = projection["maintien"][-1]["tsb"]
     assert repos_final_tsb > maintien_final_tsb
     conn.close()
+
+
+def test_build_activity_detail_treats_all_null_wellness_as_none(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    _seed(conn)
+    db.upsert_wellness(
+        conn,
+        "2026-12-10",
+        {
+            "sleep": None,
+            "fatigue": None,
+            "soreness": None,
+            "stress": None,
+            "mood": None,
+            "note": None,
+        },
+        "2026-12-10T10:00:00Z",
+    )
+
+    detail = state.build_activity_detail(conn, 1)
+
+    assert detail["wellness"] is None
+    conn.close()
