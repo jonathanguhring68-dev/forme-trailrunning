@@ -332,6 +332,42 @@ def test_build_state_projection_14_points_and_repos_fresher_than_maintien(tmp_pa
     conn.close()
 
 
+def test_build_state_exposes_planning_summary_and_forecast(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    _seed(conn)
+    now = "2026-12-10T10:00:00Z"
+    db.insert_planned_session(
+        conn,
+        {
+            "day": "2026-12-11",
+            "sport": "Run",
+            "name": "Footing",
+            "duration_s": 3600,
+            "target_rpe": 5,
+        },
+        now,
+    )
+
+    st = state.build_state(conn, today=TODAY)
+
+    assert st["planning"]["week_planned_load"] == 300.0
+    assert st["planning"]["horizon_days"] == 28
+    assert st["forecast"], "une séance future doit produire une projection"
+    assert st["forecast"][0]["day"] == "2026-12-11"
+    conn.close()
+
+
+def test_build_state_without_planning_has_empty_forecast(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    _seed(conn)
+
+    st = state.build_state(conn, today=TODAY)
+
+    assert st["planning"]["week_planned_load"] == 0.0
+    assert st["forecast"] == []
+    conn.close()
+
+
 def test_build_activity_detail_treats_all_null_wellness_as_none(tmp_path):
     conn = db.connect(tmp_path / "test.sqlite")
     _seed(conn)

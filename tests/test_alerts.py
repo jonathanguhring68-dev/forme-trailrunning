@@ -184,3 +184,14 @@ def test_wellness_recovers_after_old_pair():
     result = alerts.evaluate(_state(wellness=_wellness([14, 15] + [8] * 20)))
 
     assert "wellness" not in _ids(result)
+
+
+def test_planning_overload_alert_fires_above_thirty_percent():
+    st = {"planning": {"week_planned_load": 400.0, "weekly_average": 200.0}}
+    ids = [alert["id"] for alert in alerts.evaluate(st)]
+    assert "planning_overload" in ids
+
+
+def test_planning_alert_is_silent_without_plan_or_baseline():
+    assert alerts.evaluate({"planning": {"week_planned_load": 0.0, "weekly_average": 200.0}}) == []
+    assert alerts.evaluate({"planning": {"week_planned_load": 400.0, "weekly_average": 0.0}}) == []

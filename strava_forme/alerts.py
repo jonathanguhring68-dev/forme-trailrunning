@@ -25,6 +25,7 @@ RESTART_GAP_DAYS = 7
 RESTART_RATIO = 1.30
 RESTART_BASELINE_DAYS = 7
 RESTART_RECENCY_DAYS = 7
+PLANNED_WEEK_RATIO = 1.30
 
 
 def _alert(alert_id: str, level: str, title: str, body: str) -> dict[str, str]:
@@ -169,6 +170,33 @@ def _restart_alert(state: dict[str, Any]) -> list[dict[str, str]]:
     return []
 
 
+def _planning_alert(state: dict[str, Any]) -> list[dict[str, str]]:
+    """Flag a week whose plan overshoots the recent average by over 30 %.
+
+    Needs both figures: an empty plan cannot be overloaded, and without a
+    positive baseline there is nothing meaningful to be over.
+    """
+    summary = state.get("planning") or {}
+    planned = summary.get("week_planned_load")
+    average = summary.get("weekly_average")
+    if planned is None or average is None:
+        return []
+    if average <= 0.0:
+        return []
+    if planned > average * PLANNED_WEEK_RATIO:
+        return [
+            _alert(
+                "planning_overload",
+                "warn",
+                "Semaine prévue trop chargée",
+                f"Planifié {planned:.0f} pour la semaine contre une moyenne "
+                f"récente de {average:.0f} : allégez la semaine ou décalez "
+                "une séance.",
+            )
+        ]
+    return []
+
+
 def evaluate(state: dict[str, Any]) -> list[dict[str, str]]:
     """Return the alerts triggered by ``state`` (possibly an empty list)."""
     alerts: list[dict[str, str]] = []
@@ -177,4 +205,5 @@ def evaluate(state: dict[str, Any]) -> list[dict[str, str]]:
     alerts.extend(_acwr_alert(state))
     alerts.extend(_wellness_alert(state))
     alerts.extend(_restart_alert(state))
+    alerts.extend(_planning_alert(state))
     return alerts

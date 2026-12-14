@@ -11,7 +11,11 @@ import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from strava_forme import alerts, config, db, geo, load, wellness
+from strava_forme import alerts, config, db, geo, load, planning, wellness
+
+WEEKLY_AVERAGE_DAYS = 28
+PLANNING_PAST_DAYS = 60
+PLANNING_FUTURE_DAYS = 90
 
 
 def _iso_week(day: str) -> str:
@@ -27,6 +31,19 @@ def _point_dict(point: load.LoadPoint) -> dict[str, Any]:
         "atl": point.atl,
         "tsb": point.tsb,
     }
+
+
+def _weekly_average(by_day: dict[str, float], today: date) -> float:
+    """Mean daily realised load over the 28 days preceding ``today``.
+
+    Today is excluded so the baseline is a stable past reference: including a
+    hard session done this morning would move the goalposts the alert compares
+    the plan against.
+    """
+    total = 0.0
+    for offset in range(1, WEEKLY_AVERAGE_DAYS + 1):
+        total += float(by_day.get((today - timedelta(days=offset)).isoformat(), 0.0))
+    return round(total / WEEKLY_AVERAGE_DAYS, 1)
 
 
 def build_state(
@@ -144,6 +161,27 @@ def build_state(
         wellness_rows, date.fromisoformat(since_day), today_date
     )
 
+    # Planning: planned load per day around today, weekly summary and forecast.
+    planned_rows = db.get_planned_sessions(
+        conn,
+        (today_date - timedelta(days=PLANNING_PAST_DAYS)).isoformat(),
+        (today_date + timedelta(days=PLANNING_FUTURE_DAYS)).isoformat(),
+    )
+    planned_by_day = planning.load_by_day([dict(row) for row in planned_rows])
+    summary = planning.summarize(by_day, planned_by_day, today_date)
+    summary["weekly_average"] = _weekly_average(by_day, today_date)
+    has_future_load = any(
+        day > today_str and planned_load > 0.0
+        for day, planned_load in planned_by_day.items()
+    )
+    forecast = (
+        load.project_with_plan(
+            by_day, planned_by_day, summary["horizon_days"], today_date
+        )
+        if has_future_load
+        else []
+    )
+
     result: dict[str, Any] = {
         "athlete": {"name": "Athlète"},
         "last_sync": db.get_state(conn, "last_sync"),
@@ -168,6 +206,8 @@ def build_state(
         },
         "projection": projection,
         "wellness": wellness_series,
+        "planning": summary,
+        "forecast": [_point_dict(p) for p in forecast],
     }
     result["alerts"] = alerts.evaluate(result)
     return result
