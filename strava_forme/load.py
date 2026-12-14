@@ -155,6 +155,12 @@ def _projected_load(scenario: str, base: float, offset: int) -> float:
     return base * PROGRESSION_PER_WEEK ** ((offset - 1) // 7)
 
 
+def _history_start(by_day: Mapping[str, float], today: date) -> date:
+    """First day to roll from: the earliest load, never after ``today``."""
+    start = min((date.fromisoformat(day) for day in by_day), default=today)
+    return min(start, today)
+
+
 def project(
     by_day: Mapping[str, float],
     days: int,
@@ -180,11 +186,36 @@ def project(
         extended[day] = _projected_load(scenario, base, offset)
 
     last_day = today + timedelta(days=days)
-    history_start = min(
-        (date.fromisoformat(day) for day in by_day),
-        default=today,
-    )
-    history_start = min(history_start, today)
+    history_start = _history_start(by_day, today)
+    window = (last_day - history_start).days + 1
+    points = roll_load_series(extended, window, today=last_day)
+    return points[-days:]
+
+
+def project_with_plan(
+    by_day: Mapping[str, float],
+    planned_by_day: Mapping[str, float],
+    days: int,
+    today: date,
+) -> list[LoadPoint]:
+    """Project ``days`` future days using the planned sessions' load.
+
+    Each future day takes its load from ``planned_by_day`` and defaults to
+    zero, so a rest day in the plan is projected as a real rest day instead of
+    being filled with a scenario. Realised history in ``by_day`` is kept
+    untouched: the plan never rewrites what has already been done. The
+    returned points start the day after ``today``.
+    """
+    if days <= 0:
+        return []
+
+    extended = {day: float(value) for day, value in by_day.items()}
+    for offset in range(1, days + 1):
+        day = (today + timedelta(days=offset)).isoformat()
+        extended[day] = float(planned_by_day.get(day, 0.0))
+
+    last_day = today + timedelta(days=days)
+    history_start = _history_start(by_day, today)
     window = (last_day - history_start).days + 1
     points = roll_load_series(extended, window, today=last_day)
     return points[-days:]
