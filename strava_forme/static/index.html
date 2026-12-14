@@ -41,13 +41,21 @@
       <div class="chart chart-load" id="chart-load"></div>
     </section>
 
-    <section class="charts" aria-label="Volume hebdomadaire">
+    <section class="charts" aria-label="Volume d'activité">
+      <div class="volume-head">
+        <h2 class="card-title">Volume</h2>
+        <div class="period-switch" id="volume-period" role="group" aria-label="Période des graphiques">
+          <button type="button" class="scenario-btn" data-period="week" aria-pressed="false">1 semaine</button>
+          <button type="button" class="scenario-btn is-active" data-period="month" aria-pressed="true">1 mois</button>
+          <button type="button" class="scenario-btn" data-period="year" aria-pressed="false">1 an</button>
+        </div>
+      </div>
       <div class="card">
-        <h2 class="card-title">Distance par semaine (km)</h2>
+        <h2 class="card-title">Distance (km)</h2>
         <div class="chart" id="chart-week-km"></div>
       </div>
       <div class="card">
-        <h2 class="card-title">Temps par semaine (h)</h2>
+        <h2 class="card-title">Temps (h)</h2>
         <div class="chart" id="chart-week-time"></div>
       </div>
     </section>

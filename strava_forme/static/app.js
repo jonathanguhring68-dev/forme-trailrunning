@@ -17,6 +17,11 @@
     day: "numeric",
     month: "short"
   });
+  var MONTH = new Intl.DateTimeFormat("fr-FR", { month: "short" });
+  var MONTH_YEAR = new Intl.DateTimeFormat("fr-FR", {
+    month: "short",
+    year: "numeric"
+  });
 
   var SPORT_LABELS = {
     Run: "Course",
@@ -49,6 +54,7 @@
     kpis: document.getElementById("kpis"),
     weekKm: document.getElementById("chart-week-km"),
     weekTime: document.getElementById("chart-week-time"),
+    volumePeriod: document.getElementById("volume-period"),
     loadChart: document.getElementById("chart-load"),
     alerts: document.getElementById("alerts"),
     scenarioSwitch: document.getElementById("projection-scenario"),
@@ -76,6 +82,8 @@
   var currentState = null;
   var currentScenario = "maintien";
   var SCENARIOS = ["maintien", "repos", "progression"];
+  var currentPeriod = "month";
+  var PERIODS = ["week", "month", "year"];
   var pendingIds = [];
   var currentRpeId = null;
   var rpeSaving = false;
@@ -421,42 +429,142 @@
     ].join("");
   }
 
-  function renderCharts(state) {
-    var weekly = (state.series && state.series.weekly) || [];
-    var kmPoints = weekly.map(function (week) {
-      return { x: week.week, y: Number(week.km) || 0 };
-    });
-    var hourPoints = weekly.map(function (week) {
-      return { x: week.week, y: (Number(week.time_s) || 0) / 3600 };
+  function localDayString(date) {
+    var year = date.getFullYear();
+    var month = String(date.getMonth() + 1).padStart(2, "0");
+    var day = String(date.getDate()).padStart(2, "0");
+    return year + "-" + month + "-" + day;
+  }
+
+  function referenceDate(state) {
+    var raw = state && state.today ? String(state.today) : "";
+    var parts = raw.split("-").map(Number);
+    if (parts.length === 3 && parts.every(Number.isFinite)) {
+      return new Date(parts[0], parts[1] - 1, parts[2]);
+    }
+    var now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+
+  function formatMonth(iso) {
+    var parts = String(iso || "").split("-").map(Number);
+    if (parts.length !== 2 || !parts.every(Number.isFinite)) {
+      return String(iso || "");
+    }
+    return MONTH.format(new Date(parts[0], parts[1] - 1, 1));
+  }
+
+  function formatMonthYear(iso) {
+    var parts = String(iso || "").split("-").map(Number);
+    if (parts.length !== 2 || !parts.every(Number.isFinite)) {
+      return String(iso || "");
+    }
+    return MONTH_YEAR.format(new Date(parts[0], parts[1] - 1, 1));
+  }
+
+  // Buckets are always complete (zero-filled) so the x-axis never shifts.
+  function volumeSeries(state, period) {
+    var today = referenceDate(state);
+    var buckets = [];
+    var byKey = {};
+    var i;
+    var bucket;
+
+    if (period === "year") {
+      for (i = 11; i >= 0; i -= 1) {
+        var monthDate = new Date(today.getFullYear(), today.getMonth() - i, 1);
+        var monthKey =
+          monthDate.getFullYear() +
+          "-" +
+          String(monthDate.getMonth() + 1).padStart(2, "0");
+        bucket = { x: monthKey, km: 0, seconds: 0 };
+        buckets.push(bucket);
+        byKey[monthKey] = bucket;
+      }
+    } else {
+      var count = period === "week" ? 7 : 30;
+      for (i = count - 1; i >= 0; i -= 1) {
+        var dayDate = new Date(
+          today.getFullYear(),
+          today.getMonth(),
+          today.getDate() - i
+        );
+        var dayKey = localDayString(dayDate);
+        bucket = { x: dayKey, km: 0, seconds: 0 };
+        buckets.push(bucket);
+        byKey[dayKey] = bucket;
+      }
+    }
+
+    var activities =
+      state && Array.isArray(state.activities) ? state.activities : [];
+    activities.forEach(function (activity) {
+      var day = String(activity.day || "");
+      var key = period === "year" ? day.slice(0, 7) : day;
+      var target = byKey[key];
+      if (!target) return;
+      target.km += Number(activity.distance_km) || 0;
+      target.seconds += Number(activity.moving_time_s) || 0;
     });
 
-    window.charts.barChart(els.weekKm, kmPoints, {
-      ariaLabel: "Distance parcourue par semaine, en kilomètres",
-      emptyMessage: "Aucune donnée hebdomadaire",
+    return {
+      km: buckets.map(function (item) {
+        return { x: item.x, y: item.km };
+      }),
+      time: buckets.map(function (item) {
+        return { x: item.x, y: item.seconds / 3600 };
+      })
+    };
+  }
+
+  function renderPeriodButtons() {
+    if (!els.volumePeriod) return;
+    var buttons = els.volumePeriod.querySelectorAll("[data-period]");
+    Array.prototype.forEach.call(buttons, function (button) {
+      var active = button.getAttribute("data-period") === currentPeriod;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  function onPeriodClick(event) {
+    var button = event.target.closest("[data-period]");
+    if (!button || !els.volumePeriod || !els.volumePeriod.contains(button)) {
+      return;
+    }
+    var period = button.getAttribute("data-period");
+    if (PERIODS.indexOf(period) === -1) return;
+    currentPeriod = period;
+    renderPeriodButtons();
+    if (currentState) renderCharts(currentState);
+  }
+
+  function renderCharts(state) {
+    renderPeriodButtons();
+    var series = volumeSeries(state, currentPeriod);
+    var isYear = currentPeriod === "year";
+    var formatX = isYear ? formatMonth : formatDay;
+    var formatTooltipX = isYear ? formatMonthYear : formatDay;
+
+    window.charts.barChart(els.weekKm, series.km, {
+      ariaLabel: "Distance parcourue sur la période, en kilomètres",
+      emptyMessage: "Aucune donnée sur la période",
       unit: "km",
       height: 250,
-      formatX: function (week) {
-        return "W" + String(week).slice(6);
-      },
-      formatTooltipX: function (week) {
-        return String(week);
-      },
+      formatX: formatX,
+      formatTooltipX: formatTooltipX,
       formatValue: function (value) {
         return formatKm(value) + " km";
       }
     });
 
-    window.charts.barChart(els.weekTime, hourPoints, {
-      ariaLabel: "Temps d'activité par semaine, en heures",
-      emptyMessage: "Aucune donnée hebdomadaire",
+    window.charts.barChart(els.weekTime, series.time, {
+      ariaLabel: "Temps d'activité sur la période, en heures",
+      emptyMessage: "Aucune donnée sur la période",
       unit: "h",
       height: 250,
-      formatX: function (week) {
-        return "W" + String(week).slice(6);
-      },
-      formatTooltipX: function (week) {
-        return String(week);
-      },
+      formatX: formatX,
+      formatTooltipX: formatTooltipX,
       formatValue: function (value) {
         return formatDuration(value * 3600);
       }
@@ -1133,6 +1241,9 @@
 
   if (els.scenarioSwitch) {
     els.scenarioSwitch.addEventListener("click", onScenarioClick);
+  }
+  if (els.volumePeriod) {
+    els.volumePeriod.addEventListener("click", onPeriodClick);
   }
   if (els.activities) {
     els.activities.addEventListener("click", onActivitiesClick);

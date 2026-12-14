@@ -308,6 +308,11 @@ def test_index_exposes_rich_rpe_dialog_markup():
     assert 'id="rpe-map"' in html
 
 
+def test_index_exposes_volume_period_selector():
+    client = TestClient(app)
+    assert 'id="volume-period"' in client.get("/").text
+
+
 def test_startup_initialises_schema_in_empty_data_dir(tmp_path, monkeypatch):
     db_path = tmp_path / "fresh" / "strava_forme.sqlite"
     monkeypatch.setattr("strava_forme.config.DB_PATH", db_path)
@@ -389,6 +394,11 @@ def test_get_activity_detail_without_polyline_has_null_route(env):
 def test_get_activity_detail_returns_404_for_unknown(env):
     client, _db_path = env
     assert client.get("/api/activities/999").status_code == 404
+
+
+def test_index_exposes_volume_period_selector():
+    client = TestClient(app)
+    assert 'id="volume-period"' in client.get("/").text
 
 
 def test_post_sync_notifier_failure_does_not_break_sync(env):
