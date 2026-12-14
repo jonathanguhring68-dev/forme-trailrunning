@@ -100,6 +100,21 @@ scripts/install-service.sh uninstall
 launchctl print gui/$(id -u)/com.jonathanguhring.stravaforme
 ```
 
+## Remplir les tracés des activités existantes
+
+La v2 stocke le tracé GPS (`summary_polyline`) de chaque sortie. Les activités
+importées avant cette version n'en ont pas : un réimport complet les remplit.
+
+```bash
+launchctl bootout "gui/$(id -u)/com.jonathanguhring.stravaforme" 2>/dev/null || true
+.venv/bin/python scripts/backfill.py
+scripts/install-service.sh
+```
+
+Le script supprime le curseur `last_sync`, relance un import complet puis
+réinstalle le service. Un import complet reste une vingtaine de requêtes,
+compatible avec le quota Strava.
+
 ## Où vivent les données
 
 Par défaut, la base SQLite est dans :
