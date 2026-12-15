@@ -113,3 +113,171 @@ def test_missing_removed_schedule_row_is_hidden(tmp_path):
     assert result["hidden"] == 1
     assert db.get_planned_sessions(conn, "2026-12-14", "2026-12-20") == []
     conn.close()
+
+
+def test_plan_details_uses_start_day_end_day_and_ride_sport(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    schedule = (Path(__file__).parent / "fixtures" / "coros" / "schedule.txt").read_text()
+    schedule += (
+        "\n2026-12-17\nSynthetic Ride\n"
+        "Plan ID: 463693016610291715\nidInPlan: 308\n"
+        "Distance: 40 km\nEstimated Time: 1:00:00\nLoad: 80 TL\n"
+    )
+    plan_arguments = []
+
+    def call(tool, arguments=None):
+        if tool == "queryTrainingSchedule":
+            return schedule
+        if tool == "queryTrainingPlanDetails":
+            plan_arguments.append(arguments)
+            return (Path(__file__).parent / "fixtures" / "coros" / "plan_details.txt").read_text()
+        raise coros_import.CorosError("unexpected")
+
+    result = coros_import.import_schedule(conn, call, today=date(2026, 12, 14))
+
+    assert plan_arguments == [
+        {"planId": "463693016610291715", "startDay": "20261214", "endDay": "20270110"}
+    ]
+    ride = conn.execute(
+        "SELECT * FROM planned_sessions WHERE day = '2026-12-17'"
+    ).fetchone()
+    assert ride["sport"] == "Ride"
+    assert result["created"] == 2
+    conn.close()
+
+
+def test_rows_without_id_in_plan_are_skipped_with_error(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    schedule = (
+        "Training Schedule\n========================\n\n"
+        "2026-12-15\nNo id one\nPlan ID: 463693016610291715\n"
+        "Distance: 5 km\nEstimated Time: 30:00\nLoad: 50 TL\n\n"
+        "2026-12-16\nNo id two\nDistance: 6 km\n"
+        "Estimated Time: 35:00\nLoad: 60 TL\n"
+    )
+
+    def call(tool, arguments=None):
+        if tool == "queryTrainingSchedule":
+            return schedule
+        return (Path(__file__).parent / "fixtures" / "coros" / "plan_details.txt").read_text()
+
+    result = coros_import.import_schedule(conn, call, today=date(2026, 12, 14))
+
+    assert result["created"] == 0
+    assert result["seen"] == 0
+    assert any("idInPlan" in error for error in result["errors"])
+    assert conn.execute("SELECT * FROM planned_sessions").fetchall() == []
+    conn.close()
+
+
+def test_standalone_row_without_plan_id_is_kept(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    schedule = (
+        "Training Schedule\n========================\n\n"
+        "2026-12-15\nSolo thing\nidInPlan: 42\n"
+        "Distance: 5 km\nEstimated Time: 30:00\nLoad: 50 TL\n"
+    )
+
+    result = coros_import.import_schedule(
+        conn, lambda tool, arguments=None: schedule, today=date(2026, 12, 14)
+    )
+
+    row = conn.execute("SELECT * FROM planned_sessions").fetchone()
+    assert result["created"] == 1
+    assert row["sport"] == "Autre"
+    conn.close()
+
+
+def test_schedule_failure_does_not_hide_rows(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    schedule = (Path(__file__).parent / "fixtures" / "coros" / "schedule.txt").read_text()
+
+    def call(tool, arguments=None):
+        if tool == "queryTrainingSchedule":
+            return schedule
+        return (Path(__file__).parent / "fixtures" / "coros" / "plan_details.txt").read_text()
+
+    coros_import.import_schedule(conn, call, today=date(2026, 12, 14))
+
+    def failing_call(tool, arguments=None):
+        raise coros_import.CorosError("schedule boom")
+
+    result = coros_import.import_schedule(conn, failing_call, today=date(2026, 12, 14))
+
+    assert result["errors"]
+    assert result["hidden"] == 0
+    assert len(db.get_planned_sessions(conn, "2026-12-14", "2026-12-20")) == 1
+    conn.close()
+
+
+def test_hide_excludes_edited_manual_deleted_and_outside_window(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    schedule = (Path(__file__).parent / "fixtures" / "coros" / "schedule.txt").read_text()
+
+    def call(tool, arguments=None):
+        if tool == "queryTrainingSchedule":
+            return schedule
+        return (Path(__file__).parent / "fixtures" / "coros" / "plan_details.txt").read_text()
+
+    coros_import.import_schedule(conn, call, today=date(2026, 12, 14))
+    edited = conn.execute("SELECT * FROM planned_sessions").fetchone()
+    db.update_planned_session(conn, edited["id"], {"name": "Edited"}, NOW)
+    manual_id = db.insert_planned_session(
+        conn, {"day": "2026-12-16", "sport": "Run", "name": "Manual"}, NOW
+    )
+    for external_id, day, deleted in [
+        ("old:9", "2026-01-01", 0),
+        ("gone:1", "2026-12-16", 1),
+        ("gone:2", "2026-12-17", 0),
+    ]:
+        conn.execute(
+            "INSERT INTO planned_sessions "
+            "(source, external_id, day, sport, name, created_at, updated_at, deleted) "
+            "VALUES ('coros', ?, ?, 'Run', 'Row', ?, ?, ?)",
+            (external_id, day, NOW, NOW, deleted),
+        )
+    conn.commit()
+
+    def empty_call(tool, arguments=None):
+        return "Training Schedule\n========================\n"
+
+    result = coros_import.import_schedule(conn, empty_call, today=date(2026, 12, 14))
+
+    assert result["hidden"] == 1
+    assert db.get_planned_session(conn, edited["id"])["deleted"] == 0
+    assert db.get_planned_session(conn, manual_id)["deleted"] == 0
+    by_external = {
+        row["external_id"]: row
+        for row in conn.execute("SELECT * FROM planned_sessions WHERE external_id IS NOT NULL")
+    }
+    assert by_external["old:9"]["deleted"] == 0
+    assert by_external["gone:1"]["deleted"] == 1
+    assert by_external["gone:2"]["deleted"] == 1
+    conn.close()
+
+
+def test_reimport_without_changes_counts_no_update(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+    schedule = (Path(__file__).parent / "fixtures" / "coros" / "schedule.txt").read_text()
+
+    def call(tool, arguments=None):
+        if tool == "queryTrainingSchedule":
+            return schedule
+        return (Path(__file__).parent / "fixtures" / "coros" / "plan_details.txt").read_text()
+
+    coros_import.import_schedule(conn, call, today=date(2026, 12, 14))
+    before = conn.execute("SELECT * FROM planned_sessions").fetchone()
+
+    result = coros_import.import_schedule(conn, call, today=date(2026, 12, 14))
+
+    after = db.get_planned_session(conn, before["id"])
+    assert result["created"] == 0
+    assert result["updated"] == 0
+    assert after["updated_at"] == before["updated_at"]
+    conn.close()

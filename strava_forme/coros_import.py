@@ -224,9 +224,10 @@ def import_schedule(
     ``seen`` is the number of distinct ``external_id`` values in the
     fetched schedule, ``created``/``updated`` count the new rows inserted
     and the existing unedited rows whose values actually changed, and
-    ``hidden`` counts the rows soft-hidden by this call. If fetching the
-    schedule itself fails, nothing is written or hidden and the failure is
-    reported in ``errors``.
+    ``hidden`` counts the rows soft-hidden by this call. Rows without an
+    ``idInPlan`` cannot be keyed safely and are skipped with an entry in
+    ``errors``. If fetching the schedule itself fails, nothing is written
+    or hidden and the failure is reported in ``errors``.
     """
     fetched_at = datetime.now(timezone.utc).isoformat()
     errors: list[str] = []
@@ -268,8 +269,8 @@ def import_schedule(
                 "queryTrainingPlanDetails",
                 {
                     "planId": plan_id,
-                    "startDate": today.strftime("%Y%m%d"),
-                    "endDate": plan_window_end.strftime("%Y%m%d"),
+                    "startDay": today.strftime("%Y%m%d"),
+                    "endDay": plan_window_end.strftime("%Y%m%d"),
                 },
             )
         except CorosError as exc:
@@ -290,6 +291,11 @@ def import_schedule(
         if not day:
             continue
         plan_id = parsed.get("plan_id")
+        if parsed.get("id_in_plan") is None:
+            errors.append(
+                f"queryTrainingSchedule: skipping row on {day} without idInPlan"
+            )
+            continue
         external_id = f"{plan_id}:{parsed.get('id_in_plan')}"
         seen.add(external_id)
 
