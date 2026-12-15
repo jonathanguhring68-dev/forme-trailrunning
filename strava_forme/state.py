@@ -11,7 +11,7 @@ import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from strava_forme import alerts, config, db, geo, load, planning, wellness
+from strava_forme import alerts, config, coros, db, geo, load, planning, wellness
 
 WEEKLY_AVERAGE_DAYS = 28
 PLANNING_PAST_DAYS = 60
@@ -159,11 +159,36 @@ def build_state(
         points = load.project(by_day, 14, scenario, today_date)
         projection[scenario] = [_point_dict(p) for p in points]
 
-    # Wellness series over the same window.
+    # Wellness series over the same window. COROS sleep completes the Hooper
+    # questionnaire in memory only (a manual sleep always wins); the DB is
+    # never rewritten by this fusion view.
     wellness_rows = db.get_wellness(conn, since_day)
+    coros_rows = db.get_coros_days(conn, since_day)
+    merged_wellness: dict[str, dict[str, Any]] = {}
+    sleep_sources: dict[str, str | None] = {}
+    for day, row in wellness_rows.items():
+        merged = dict(row)
+        if row.get("sleep") is not None:
+            sleep_sources[day] = "hooper"
+        else:
+            coros_row = coros_rows.get(day)
+            estimated = coros.sleep_score_to_hooper(
+                coros_row.get("sleep_score") if coros_row is not None else None
+            )
+            if estimated is not None:
+                merged["sleep"] = estimated
+                sleep_sources[day] = "coros"
+            else:
+                sleep_sources[day] = None
+        merged_wellness[day] = merged
     wellness_series = wellness.wellness_series(
-        wellness_rows, date.fromisoformat(since_day), today_date
+        merged_wellness, date.fromisoformat(since_day), today_date
     )
+    for entry in wellness_series:
+        merged_row = merged_wellness.get(entry["day"])
+        sleep_value = merged_row.get("sleep") if merged_row is not None else None
+        entry["sleep"] = int(sleep_value) if sleep_value is not None else None
+        entry["sleep_source"] = sleep_sources.get(entry["day"])
 
     # Planning: planned load per day around today, weekly summary and forecast.
     planned_rows = db.get_planned_sessions(
@@ -212,6 +237,11 @@ def build_state(
         "wellness": wellness_series,
         "planning": summary,
         "forecast": [_point_dict(p) for p in forecast],
+    }
+    result["coros"] = {
+        "today": coros.recovery_summary(conn, today_str),
+        "synced_at": db.get_state(conn, "coros_last_sync"),
+        "error": db.get_state(conn, "coros_last_error"),
     }
     result["alerts"] = alerts.evaluate(result)
     return result
