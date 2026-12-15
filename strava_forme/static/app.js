@@ -722,10 +722,23 @@
     return stat;
   }
 
+  // Number(null) is 0, so missing COROS values must be guarded explicitly
+  // before any Number() conversion; a genuine stored 0 still returns 0.
+  function corosNumber(value) {
+    if (value === null || value === undefined || value === "") return null;
+    var n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+
   function corosIntText(value) {
-    var n = finiteNumber(value);
+    var n = corosNumber(value);
     if (n === null) return "—";
     return INTEGER.format(Math.round(n));
+  }
+
+  function corosLoadText(value) {
+    if (corosNumber(value) === null) return "—";
+    return formatLoadValue(value);
   }
 
   function corosUnitText(text, unit) {
@@ -782,15 +795,15 @@
     }
 
     var sleepParts = [];
-    if (finiteNumber(today.sleep_total_s) !== null) {
+    if (corosNumber(today.sleep_total_s) !== null) {
       sleepParts.push(formatDuration(today.sleep_total_s));
     }
-    if (finiteNumber(today.sleep_score) !== null) {
+    if (corosNumber(today.sleep_score) !== null) {
       sleepParts.push(corosIntText(today.sleep_score) + " /100");
     }
 
     var recoveryParts = [];
-    if (finiteNumber(today.recovery_pct) !== null) {
+    if (corosNumber(today.recovery_pct) !== null) {
       recoveryParts.push(corosIntText(today.recovery_pct) + " %");
     }
     if (today.recovery_level) recoveryParts.push(String(today.recovery_level));
@@ -812,10 +825,10 @@
     );
     els.corosMetrics.appendChild(corosStat("Stress", corosIntText(today.stress)));
     els.corosMetrics.appendChild(
-      corosStat("Charge courte", formatLoadValue(today.training_load_short))
+      corosStat("Charge courte", corosLoadText(today.training_load_short))
     );
     els.corosMetrics.appendChild(
-      corosStat("Charge longue", formatLoadValue(today.training_load_long))
+      corosStat("Charge longue", corosLoadText(today.training_load_long))
     );
     els.corosMetrics.appendChild(
       corosStat(
@@ -824,7 +837,7 @@
       )
     );
     els.corosMetrics.appendChild(
-      corosStat("VO2max", formatLoadValue(today.vo2max))
+      corosStat("VO2max", corosLoadText(today.vo2max))
     );
   }
 
@@ -1003,7 +1016,7 @@
     // A manual Hooper sleep always wins over the COROS estimate.
     if (entry && entry.sleep_source === "hooper") return null;
     if (entry && entry.sleep_source === "coros") {
-      var merged = finiteNumber(entry.sleep);
+      var merged = corosNumber(entry.sleep);
       if (merged !== null) return Math.round(merged);
     }
     // COROS-only day with no wellness row: sleep_source stays None, so fall
@@ -1017,7 +1030,7 @@
         ? coros.today
         : null;
     if (todayRow && String(currentState.today || "") === dayStr) {
-      var estimated = finiteNumber(todayRow.sleep_estimated);
+      var estimated = corosNumber(todayRow.sleep_estimated);
       if (estimated !== null) return Math.round(estimated);
     }
     return null;
@@ -1025,17 +1038,23 @@
 
   function preselectCorosSleep(day) {
     if (!els.rpeSleep) return;
-    // Never overwrite a choice already made by the user.
-    if (els.rpeSleep.value) {
-      setSleepCorosHintVisible(false);
-      return;
-    }
     var estimated = estimatedCorosSleep(day);
     if (estimated === null) {
       setSleepCorosHintVisible(false);
       return;
     }
     var text = String(estimated);
+    // The field may already hold the estimate preselected at dialog open
+    // (this runs again after the detail loads): keep the provenance hint.
+    if (els.rpeSleep.value === text) {
+      setSleepCorosHintVisible(true);
+      return;
+    }
+    // Never overwrite a choice already made by the user.
+    if (els.rpeSleep.value) {
+      setSleepCorosHintVisible(false);
+      return;
+    }
     for (var i = 0; i < els.rpeSleep.options.length; i += 1) {
       if (els.rpeSleep.options[i].value === text) {
         els.rpeSleep.value = text;
@@ -2207,38 +2226,72 @@
     els.corosSync.setAttribute("aria-busy", value ? "true" : "false");
   }
 
+  function corosSyncErrorText(body) {
+    if (!body || typeof body !== "object") return "";
+    if (typeof body.error === "string" && body.error) return body.error;
+    var parts = [];
+    [body.metrics, body.schedule].forEach(function (section) {
+      if (!section || typeof section !== "object") return;
+      if (Array.isArray(section.errors)) {
+        section.errors.forEach(function (item) {
+          if (item) parts.push(String(item));
+        });
+      }
+    });
+    return parts.join(" ; ");
+  }
+
   async function syncCoros() {
     if (corosSyncing) return;
     corosSyncing = true;
     setCorosSyncing(true);
     var transientError = null;
     try {
-      var response = await fetch("/api/coros/sync", {
-        method: "POST",
-        headers: { Accept: "application/json" }
-      });
-      if (!response.ok) {
-        var detail = await readDetail(
-          response,
-          "erreur " + response.status
-        );
+      try {
+        var response = await fetch("/api/coros/sync", {
+          method: "POST",
+          headers: { Accept: "application/json" }
+        });
+        if (!response.ok) {
+          var detail = await readDetail(
+            response,
+            "erreur " + response.status
+          );
+          transientError =
+            "Synchronisation COROS impossible : " + detail + ".";
+        } else {
+          // HTTP 200 also covers captured per-tool failures: surface them
+          // right away, on top of the persisted status shown after reload.
+          var body = null;
+          try {
+            body = await response.json();
+          } catch (error) {
+            /* non-JSON body: nothing more to report */
+          }
+          if (body && body.ok === false) {
+            var errorText = corosSyncErrorText(body);
+            transientError =
+              "Synchronisation COROS en échec : " +
+              (errorText || "détail indisponible") +
+              ".";
+          }
+        }
+      } catch (error) {
         transientError =
-          "Synchronisation COROS impossible : " + detail + ".";
+          "Synchronisation COROS impossible : réseau injoignable.";
       }
-    } catch (error) {
-      transientError =
-        "Synchronisation COROS impossible : réseau injoignable.";
+      try {
+        await loadState();
+        await fetchPlanning();
+      } catch (error) {
+        /* loadState and fetchPlanning report their own errors */
+      }
+      // Shown after the reload so renderCoros cannot wipe the transient error.
+      if (transientError) showCorosBanner(transientError);
+    } finally {
+      corosSyncing = false;
+      setCorosSyncing(false);
     }
-    try {
-      await loadState();
-      await fetchPlanning();
-    } catch (error) {
-      /* loadState and fetchPlanning report their own errors */
-    }
-    // Shown after the reload so renderCoros cannot wipe the transient error.
-    if (transientError) showCorosBanner(transientError);
-    corosSyncing = false;
-    setCorosSyncing(false);
   }
 
   function onActivitiesClick(event) {
