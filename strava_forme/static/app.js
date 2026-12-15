@@ -76,7 +76,26 @@
     rpeSoreness: document.getElementById("rpe-soreness"),
     rpeStress: document.getElementById("rpe-stress"),
     rpeMood: document.getElementById("rpe-mood"),
-    rpeNote: document.getElementById("rpe-note")
+    rpeNote: document.getElementById("rpe-note"),
+    planningSummary: document.getElementById("planning-summary"),
+    planningTabs: document.getElementById("planning-tabs"),
+    planningList: document.getElementById("planning-list"),
+    planningWeek: document.getElementById("planning-week"),
+    planningAdd: document.getElementById("planning-add"),
+    planningDialog: document.getElementById("planning-dialog"),
+    planningForm: document.getElementById("planning-form"),
+    planningTitle: document.getElementById("planning-title"),
+    planningError: document.getElementById("planning-error"),
+    planningDay: document.getElementById("planning-day"),
+    planningSport: document.getElementById("planning-sport"),
+    planningName: document.getElementById("planning-name"),
+    planningDuration: document.getElementById("planning-duration"),
+    planningDistance: document.getElementById("planning-distance"),
+    planningElevation: document.getElementById("planning-elevation"),
+    planningRpe: document.getElementById("planning-rpe"),
+    planningNote: document.getElementById("planning-note"),
+    planningCancel: document.getElementById("planning-cancel"),
+    planningSave: document.getElementById("planning-save")
   };
 
   var syncing = false;
@@ -92,6 +111,10 @@
   var detailSeq = 0;
   // Consumed once by handlePending so a deep link does not reopen a rated ride.
   var deepLinkId = readRpeParam();
+  var currentPlanning = null;
+  var currentPlanningId = null;
+  var planningSaving = false;
+  var currentPlanningView = "list";
 
   function formatKm(value) {
     return KM.format(Number(value) || 0);
@@ -1157,6 +1180,504 @@
     }
   }
 
+  function planningToday(payload) {
+    if (payload && payload.today) return String(payload.today);
+    if (currentState && currentState.today) return String(currentState.today);
+    return "";
+  }
+
+  function clearPlanningError() {
+    if (!els.planningError) return;
+    els.planningError.textContent = "";
+    els.planningError.hidden = true;
+  }
+
+  function showPlanningError(message) {
+    if (!els.planningError) return;
+    els.planningError.textContent = message;
+    els.planningError.hidden = false;
+  }
+
+  function formatDeltaPct(value) {
+    var n = finiteNumber(value);
+    if (n === null) return "—";
+    var rounded = Math.round(n * 10) / 10;
+    var sign = rounded > 0 ? "+" : "";
+    return sign + NUMBER.format(rounded) + " %";
+  }
+
+  function planningStat(label, value) {
+    var stat = document.createElement("div");
+    stat.className = "planning-stat";
+    var labelElement = document.createElement("span");
+    labelElement.className = "planning-stat-label";
+    labelElement.textContent = label;
+    stat.appendChild(labelElement);
+    var valueElement = document.createElement("span");
+    valueElement.className = "planning-stat-value";
+    valueElement.textContent = value;
+    stat.appendChild(valueElement);
+    return stat;
+  }
+
+  function renderPlanningSummary(summary) {
+    if (!els.planningSummary) return;
+    els.planningSummary.textContent = "";
+    if (!summary || typeof summary !== "object") {
+      var empty = document.createElement("p");
+      empty.className = "planning-empty";
+      empty.textContent = "Résumé du planning indisponible.";
+      els.planningSummary.appendChild(empty);
+      return;
+    }
+    els.planningSummary.appendChild(
+      planningStat("Charge prévue (semaine)", formatLoadValue(summary.week_planned_load))
+    );
+    els.planningSummary.appendChild(
+      planningStat("Charge réalisée (semaine)", formatLoadValue(summary.week_actual_load))
+    );
+    els.planningSummary.appendChild(planningStat("Écart", formatDeltaPct(summary.delta_pct)));
+    els.planningSummary.appendChild(planningStat("TSB J+7", formatLoadValue(summary.tsb_j7)));
+  }
+
+  function planningDetail(text) {
+    var detail = document.createElement("span");
+    detail.className = "planning-detail";
+    detail.textContent = text;
+    return detail;
+  }
+
+  function planningSessionCard(session) {
+    var card = document.createElement("article");
+    card.className = "planning-session";
+    card.dataset.planningId = String(session.id);
+
+    var head = document.createElement("div");
+    head.className = "planning-session-head";
+    var title = document.createElement("h3");
+    title.className = "planning-session-title";
+    title.textContent = session.name ? String(session.name) : sportLabel(session.sport);
+    head.appendChild(title);
+    if (session.source === "manual") {
+      var badge = document.createElement("span");
+      badge.className = "planning-badge";
+      badge.textContent = "Manuel";
+      head.appendChild(badge);
+    }
+    card.appendChild(head);
+
+    var meta = document.createElement("p");
+    meta.className = "planning-session-meta";
+    meta.textContent =
+      formatDay(session.day) +
+      (session.start_time ? " · " + String(session.start_time) : "") +
+      " · " +
+      sportLabel(session.sport);
+    card.appendChild(meta);
+
+    var details = document.createElement("div");
+    details.className = "planning-session-details";
+    var hasDuration =
+      session.duration_s !== null &&
+      session.duration_s !== undefined &&
+      finiteNumber(session.duration_s) !== null;
+    if (hasDuration) {
+      details.appendChild(planningDetail("Durée : " + formatDuration(session.duration_s)));
+      if (finiteNumber(session.planned_load) !== null) {
+        details.appendChild(
+          planningDetail("Charge prévue : " + formatLoadValue(session.planned_load))
+        );
+      }
+    } else {
+      details.appendChild(planningDetail("durée non renseignée"));
+    }
+    if (finiteNumber(session.distance_m) !== null) {
+      details.appendChild(
+        planningDetail("Distance : " + formatKm(Number(session.distance_m) / 1000) + " km")
+      );
+    }
+    if (finiteNumber(session.elevation_m) !== null) {
+      details.appendChild(
+        planningDetail(
+          "D+ : " + INTEGER.format(Number(session.elevation_m) || 0) + " m"
+        )
+      );
+    }
+    if (finiteNumber(session.target_rpe) !== null) {
+      details.appendChild(planningDetail("RPE prévu : " + String(session.target_rpe)));
+    }
+    card.appendChild(details);
+
+    if (session.note) {
+      var note = document.createElement("p");
+      note.className = "planning-session-note";
+      note.textContent = String(session.note);
+      card.appendChild(note);
+    }
+
+    var actions = document.createElement("div");
+    actions.className = "planning-session-actions";
+    var editButton = document.createElement("button");
+    editButton.type = "button";
+    editButton.className = "btn btn-ghost planning-session-btn";
+    editButton.textContent = "Modifier";
+    editButton.setAttribute("data-planning-action", "edit");
+    editButton.setAttribute(
+      "aria-label",
+      "Modifier " + (session.name ? String(session.name) : "cette séance")
+    );
+    actions.appendChild(editButton);
+
+    var deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "btn btn-ghost planning-session-btn planning-delete-btn";
+    deleteButton.textContent = "Supprimer";
+    deleteButton.setAttribute("data-planning-action", "delete");
+    deleteButton.setAttribute(
+      "aria-label",
+      "Supprimer " + (session.name ? String(session.name) : "cette séance")
+    );
+    actions.appendChild(deleteButton);
+    card.appendChild(actions);
+
+    return card;
+  }
+
+  function renderPlanning(payload) {
+    if (!els.planningList) return;
+    var data = payload && typeof payload === "object" ? payload : {};
+    renderPlanningSummary(data.summary);
+
+    var today = planningToday(data);
+    var sessions = (Array.isArray(data.sessions) ? data.sessions.slice() : []).filter(
+      function (session) {
+        if (!session || typeof session !== "object") return false;
+        if (session.deleted) return false;
+        if (today && String(session.day || "") < today) return false;
+        return true;
+      }
+    );
+    sessions.sort(function (a, b) {
+      var dayA = String(a.day || "");
+      var dayB = String(b.day || "");
+      if (dayA !== dayB) return dayA < dayB ? -1 : 1;
+      var timeA = String(a.start_time || "");
+      var timeB = String(b.start_time || "");
+      if (timeA !== timeB) return timeA < timeB ? -1 : 1;
+      return Number(a.id || 0) - Number(b.id || 0);
+    });
+
+    els.planningList.textContent = "";
+    if (sessions.length === 0) {
+      var empty = document.createElement("p");
+      empty.className = "planning-empty";
+      empty.textContent = "Aucune séance prévue pour le moment.";
+      els.planningList.appendChild(empty);
+    } else {
+      var fragment = document.createDocumentFragment();
+      sessions.forEach(function (session) {
+        fragment.appendChild(planningSessionCard(session));
+      });
+      els.planningList.appendChild(fragment);
+    }
+
+    if (els.planningWeek && !els.planningWeek.childNodes.length) {
+      var weekEmpty = document.createElement("p");
+      weekEmpty.className = "planning-empty";
+      weekEmpty.textContent = "Calendrier hebdomadaire bientôt disponible.";
+      els.planningWeek.appendChild(weekEmpty);
+    }
+    setPlanningView(currentPlanningView);
+  }
+
+  async function fetchPlanning() {
+    if (!els.planningList) return null;
+    try {
+      var response = await fetch("/api/planning", {
+        headers: { Accept: "application/json" }
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      var payload = await response.json();
+      currentPlanning = payload;
+      renderPlanning(payload);
+      return payload;
+    } catch (error) {
+      if (els.planningSummary) {
+        els.planningSummary.textContent = "";
+        var summaryEmpty = document.createElement("p");
+        summaryEmpty.className = "planning-empty";
+        summaryEmpty.textContent = "Résumé du planning indisponible.";
+        els.planningSummary.appendChild(summaryEmpty);
+      }
+      els.planningList.textContent = "";
+      var empty = document.createElement("p");
+      empty.className = "planning-empty";
+      empty.textContent = "Planning indisponible pour le moment.";
+      els.planningList.appendChild(empty);
+      return null;
+    }
+  }
+
+  function setPlanningView(view) {
+    if (view !== "list" && view !== "week") return;
+    currentPlanningView = view;
+    if (els.planningTabs) {
+      var buttons = els.planningTabs.querySelectorAll("[data-planning-view]");
+      Array.prototype.forEach.call(buttons, function (button) {
+        var active = button.getAttribute("data-planning-view") === view;
+        button.classList.toggle("is-active", active);
+        button.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+    }
+    if (els.planningList) els.planningList.hidden = view !== "list";
+    if (els.planningWeek) els.planningWeek.hidden = view !== "week";
+  }
+
+  function onPlanningTabClick(event) {
+    var button = event.target.closest ? event.target.closest("[data-planning-view]") : null;
+    if (!button || !els.planningTabs || !els.planningTabs.contains(button)) return;
+    setPlanningView(button.getAttribute("data-planning-view"));
+  }
+
+  function resetPlanningForm() {
+    if (!els.planningForm) return;
+    els.planningForm.reset();
+    clearPlanningError();
+  }
+
+  function openPlanningDialog(session) {
+    if (!els.planningDialog || !els.planningForm) return;
+    resetPlanningForm();
+    currentPlanningId =
+      session && session.id !== null && session.id !== undefined
+        ? String(session.id)
+        : null;
+    if (els.planningTitle) {
+      els.planningTitle.textContent = session
+        ? "Modifier la séance"
+        : "Ajouter une séance";
+    }
+
+    if (session) {
+      if (els.planningDay) els.planningDay.value = session.day ? String(session.day) : "";
+      if (els.planningSport) {
+        els.planningSport.value = session.sport ? String(session.sport) : "";
+      }
+      if (els.planningName) {
+        els.planningName.value = session.name ? String(session.name) : "";
+      }
+      if (els.planningDuration) {
+        els.planningDuration.value =
+          session.duration_s === null || session.duration_s === undefined
+            ? ""
+            : String(Math.round(Number(session.duration_s) / 60));
+      }
+      if (els.planningDistance) {
+        els.planningDistance.value =
+          session.distance_m === null || session.distance_m === undefined
+            ? ""
+            : String(Number(session.distance_m) / 1000);
+      }
+      if (els.planningElevation) {
+        els.planningElevation.value =
+          session.elevation_m === null || session.elevation_m === undefined
+            ? ""
+            : String(session.elevation_m);
+      }
+      if (els.planningRpe) {
+        els.planningRpe.value =
+          session.target_rpe === null || session.target_rpe === undefined
+            ? ""
+            : String(session.target_rpe);
+      }
+      if (els.planningNote) {
+        els.planningNote.value = session.note ? String(session.note) : "";
+      }
+    } else if (els.planningDay) {
+      els.planningDay.value =
+        planningToday(currentPlanning) || localDayString(new Date());
+    }
+
+    if (typeof els.planningDialog.showModal === "function") {
+      if (!els.planningDialog.open) els.planningDialog.showModal();
+    } else if (!els.planningDialog.hasAttribute("open")) {
+      els.planningDialog.setAttribute("open", "");
+    }
+  }
+
+  function closePlanningDialog() {
+    currentPlanningId = null;
+    if (!els.planningDialog) return;
+    if (typeof els.planningDialog.close === "function") {
+      if (els.planningDialog.open) els.planningDialog.close();
+    } else {
+      els.planningDialog.removeAttribute("open");
+    }
+  }
+
+  function findPlanningSession(id) {
+    var wanted = normalizedId(id);
+    if (wanted === null) return null;
+    var sessions =
+      currentPlanning && Array.isArray(currentPlanning.sessions)
+        ? currentPlanning.sessions
+        : [];
+    for (var i = 0; i < sessions.length; i += 1) {
+      if (sessions[i] && String(sessions[i].id) === wanted) return sessions[i];
+    }
+    return null;
+  }
+
+  function planningNumberOrNull(element) {
+    if (!element || element.value === "") return null;
+    var value = Number(element.value);
+    return Number.isFinite(value) ? value : NaN;
+  }
+
+  async function submitPlanning(event) {
+    event.preventDefault();
+    if (planningSaving || !els.planningForm) return;
+
+    var day = els.planningDay ? String(els.planningDay.value || "").trim() : "";
+    var sport = els.planningSport ? String(els.planningSport.value || "").trim() : "";
+    var name = els.planningName ? String(els.planningName.value || "").trim() : "";
+    var note = els.planningNote ? String(els.planningNote.value || "").trim() : "";
+    var durationMin = planningNumberOrNull(els.planningDuration);
+    var distanceKm = planningNumberOrNull(els.planningDistance);
+    var elevationM = planningNumberOrNull(els.planningElevation);
+    var targetRpe = planningNumberOrNull(els.planningRpe);
+
+    if (!day) {
+      showPlanningError("Choisis une date.");
+      return;
+    }
+    if (!sport) {
+      showPlanningError("Choisis un sport.");
+      return;
+    }
+    if (
+      Number.isNaN(durationMin) ||
+      Number.isNaN(distanceKm) ||
+      Number.isNaN(elevationM) ||
+      Number.isNaN(targetRpe)
+    ) {
+      showPlanningError("Vérifie les valeurs numériques saisies.");
+      return;
+    }
+    if (
+      (durationMin !== null && durationMin < 0) ||
+      (distanceKm !== null && distanceKm < 0) ||
+      (elevationM !== null && elevationM < 0)
+    ) {
+      showPlanningError("La durée, la distance et le D+ ne peuvent pas être négatifs.");
+      return;
+    }
+    if (targetRpe !== null && (targetRpe < 0 || targetRpe > 10)) {
+      showPlanningError("Le RPE prévu doit être entre 0 et 10.");
+      return;
+    }
+
+    var editingId = currentPlanningId;
+    var body = {
+      day: day,
+      sport: sport,
+      name: name === "" ? null : name,
+      duration_s: durationMin === null ? null : Math.round(durationMin * 60),
+      distance_m: distanceKm === null ? null : Math.round(distanceKm * 1000),
+      elevation_m: elevationM,
+      target_rpe: targetRpe === null ? null : Math.round(targetRpe),
+      note: note === "" ? null : note
+    };
+
+    planningSaving = true;
+    clearPlanningError();
+    if (els.planningSave) {
+      els.planningSave.disabled = true;
+      els.planningSave.setAttribute("aria-busy", "true");
+    }
+
+    try {
+      var url =
+        editingId === null
+          ? "/api/planning"
+          : "/api/planning/" + encodeURIComponent(editingId);
+      var response = await fetch(url, {
+        method: editingId === null ? "POST" : "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
+        body: JSON.stringify(body)
+      });
+
+      if (!response.ok) {
+        var detail = await readDetail(response, "erreur " + response.status);
+        showPlanningError("Enregistrement impossible : " + detail + ".");
+        return;
+      }
+
+      closePlanningDialog();
+      await fetchPlanning();
+      await loadState();
+    } catch (error) {
+      var message = error && error.message ? error.message : "erreur réseau";
+      showPlanningError("Enregistrement impossible : " + message + ".");
+    } finally {
+      planningSaving = false;
+      if (els.planningSave) {
+        els.planningSave.disabled = false;
+        els.planningSave.setAttribute("aria-busy", "false");
+      }
+    }
+  }
+
+  async function deletePlanningSession(session) {
+    if (!session || session.id === null || session.id === undefined) return;
+    var label = session.name ? String(session.name) : sportLabel(session.sport);
+    if (
+      !window.confirm(
+        "Supprimer la séance « " + label + " » (" + formatDay(session.day) + ") ?"
+      )
+    ) {
+      return;
+    }
+    try {
+      var response = await fetch(
+        "/api/planning/" + encodeURIComponent(String(session.id)),
+        {
+          method: "DELETE",
+          headers: { Accept: "application/json" }
+        }
+      );
+      if (!response.ok) {
+        var detail = await readDetail(response, "erreur " + response.status);
+        showBanner("Suppression impossible : " + detail + ".");
+        return;
+      }
+      await fetchPlanning();
+      await loadState();
+    } catch (error) {
+      var message = error && error.message ? error.message : "erreur réseau";
+      showBanner("Suppression impossible : " + message + ".");
+    }
+  }
+
+  function onPlanningListClick(event) {
+    if (!event.target.closest) return;
+    var button = event.target.closest("[data-planning-action]");
+    if (!button || !els.planningList || !els.planningList.contains(button)) return;
+    var card = button.closest("[data-planning-id]");
+    if (!card) return;
+    var session = findPlanningSession(card.getAttribute("data-planning-id"));
+    if (!session) return;
+    var action = button.getAttribute("data-planning-action");
+    if (action === "edit") {
+      openPlanningDialog(session);
+    } else if (action === "delete") {
+      deletePlanningSession(session);
+    }
+  }
+
   async function loadState(options) {
     var settings = options || {};
     try {
@@ -1279,6 +1800,34 @@
       currentRpeId = null;
     });
   }
+  if (els.planningTabs) {
+    els.planningTabs.addEventListener("click", onPlanningTabClick);
+  }
+  if (els.planningList) {
+    els.planningList.addEventListener("click", onPlanningListClick);
+  }
+  if (els.planningAdd) {
+    els.planningAdd.addEventListener("click", function () {
+      openPlanningDialog(null);
+    });
+  }
+  if (els.planningForm) {
+    els.planningForm.addEventListener("submit", submitPlanning);
+  }
+  if (els.planningCancel) {
+    els.planningCancel.addEventListener("click", closePlanningDialog);
+  }
+  if (els.planningDialog) {
+    els.planningDialog.addEventListener("cancel", function () {
+      currentPlanningId = null;
+      clearPlanningError();
+    });
+    els.planningDialog.addEventListener("close", function () {
+      currentPlanningId = null;
+    });
+  }
   els.syncButton.addEventListener("click", onSync);
-  loadState();
+  loadState().then(function () {
+    fetchPlanning();
+  });
 })();

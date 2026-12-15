@@ -898,6 +898,241 @@ td.empty {
   background: var(--soft);
 }
 
+/* Planning ---------------------------------------------------------------- */
+
+.planning-card {
+  margin-top: 16px;
+}
+
+.planning-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.planning-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff7ed;
+}
+
+.planning-stat-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.planning-stat-value {
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.planning-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.planning-list {
+  display: grid;
+  gap: 10px;
+}
+
+.planning-session {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.planning-session-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.planning-session-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.2px;
+}
+
+.planning-badge {
+  flex: none;
+  padding: 3px 9px;
+  border: 1px solid var(--orange);
+  border-radius: 999px;
+  background: #fff7ed;
+  color: var(--orange-dark);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+
+.planning-session-meta {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.planning-session-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.planning-session-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.planning-session-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.planning-session-btn {
+  padding: 7px 12px;
+  font-size: 13px;
+}
+
+.planning-delete-btn {
+  color: var(--red);
+}
+
+.planning-delete-btn:hover:not(:disabled) {
+  background: var(--red-bg);
+}
+
+.planning-empty {
+  margin: 0;
+  padding: 18px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  font-style: italic;
+  text-align: center;
+}
+
+.planning-week {
+  min-height: 120px;
+}
+
+.planning-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-height: min(90vh, 760px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 24px 64px rgba(17, 24, 39, 0.3);
+}
+
+.planning-dialog::backdrop {
+  background: rgba(17, 24, 39, 0.45);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+.planning-form {
+  max-height: min(90vh, 760px);
+  padding: 22px 24px 20px;
+  overflow-y: auto;
+}
+
+.planning-title {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.4px;
+}
+
+.planning-error {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--red-border);
+  border-radius: 9px;
+  background: var(--red-bg);
+  color: var(--red);
+  font-size: 13px;
+}
+
+.planning-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  margin-top: 18px;
+}
+
+.planning-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.planning-field > span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+
+.planning-field input,
+.planning-field select,
+.planning-field textarea {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.planning-field textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+
+.planning-field input:focus-visible,
+.planning-field select:focus-visible,
+.planning-field textarea:focus-visible {
+  outline: 3px solid rgba(252, 76, 2, 0.35);
+  outline-offset: 1px;
+}
+
+.planning-field-wide {
+  grid-column: 1 / -1;
+}
+
+.planning-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+
 /* Responsive -------------------------------------------------------------- */
 
 @media (max-width: 720px) {
@@ -923,6 +1158,18 @@ td.empty {
   }
 
   .rpe-form {
+    padding: 18px 16px 16px;
+  }
+
+  .planning-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .planning-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .planning-form {
     padding: 18px 16px 16px;
   }
 }

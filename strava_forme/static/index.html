@@ -60,6 +60,23 @@
       </div>
     </section>
 
+    <section id="planning" class="card planning-card" aria-label="Planning">
+      <div class="card-head planning-head">
+        <div>
+          <h2 class="card-title">Planning</h2>
+          <p class="card-sub">Séances prévues et charge associée</p>
+        </div>
+        <button type="button" class="btn" id="planning-add">Ajouter une séance</button>
+      </div>
+      <div id="planning-summary" class="planning-summary" aria-live="polite"></div>
+      <div class="planning-tabs" id="planning-tabs" role="group" aria-label="Vue du planning">
+        <button type="button" class="scenario-btn is-active" data-planning-view="list" aria-pressed="true">Liste</button>
+        <button type="button" class="scenario-btn" data-planning-view="week" aria-pressed="false">Semaine</button>
+      </div>
+      <div id="planning-list" class="planning-list"></div>
+      <div id="planning-week" class="planning-week" hidden></div>
+    </section>
+
     <section class="card table-card" aria-label="Activités récentes">
       <h2 class="card-title">Dernières activités</h2>
       <div class="table-scroll">
@@ -167,6 +184,69 @@
       <div class="rpe-actions">
         <button type="button" class="btn btn-ghost" id="rpe-later">Plus tard</button>
         <button type="submit" class="btn" id="rpe-save">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="planning-dialog" class="planning-dialog" aria-labelledby="planning-title">
+    <form id="planning-form" class="planning-form" method="dialog" novalidate>
+      <h2 class="planning-title" id="planning-title">Ajouter une séance</h2>
+      <div class="planning-error" id="planning-error" role="alert" hidden></div>
+      <div class="planning-grid">
+        <label class="planning-field" for="planning-day"><span>Date *</span>
+          <input type="date" id="planning-day" name="day" required>
+        </label>
+        <label class="planning-field" for="planning-sport"><span>Sport *</span>
+          <select id="planning-sport" name="sport" required>
+            <option value="">Choisir…</option>
+            <option value="Run">Course</option>
+            <option value="TrailRun">Trail</option>
+            <option value="VirtualRun">Course (tapis)</option>
+            <option value="Ride">Vélo</option>
+            <option value="VirtualRide">Vélo virtuel</option>
+            <option value="EBikeRide">Vélo élec.</option>
+            <option value="MountainBikeRide">VTT</option>
+            <option value="GravelRide">Gravel</option>
+            <option value="Hike">Randonnée</option>
+            <option value="Walk">Marche</option>
+            <option value="Swim">Natation</option>
+            <option value="WeightTraining">Musculation</option>
+            <option value="Workout">Renfo</option>
+            <option value="Yoga">Yoga</option>
+            <option value="Rowing">Rameur</option>
+            <option value="Kayaking">Kayak</option>
+            <option value="Crossfit">CrossFit</option>
+            <option value="IceSkate">Patinage</option>
+            <option value="AlpineSki">Ski alpin</option>
+            <option value="BackcountrySki">Ski de rando</option>
+            <option value="Snowshoe">Raquettes</option>
+            <option value="Soccer">Football</option>
+            <option value="Tennis">Tennis</option>
+            <option value="Golf">Golf</option>
+          </select>
+        </label>
+        <label class="planning-field planning-field-wide" for="planning-name"><span>Nom</span>
+          <input type="text" id="planning-name" name="name" maxlength="200" placeholder="Ex. Sortie longue">
+        </label>
+        <label class="planning-field" for="planning-duration"><span>Durée (minutes)</span>
+          <input type="number" id="planning-duration" name="duration_min" min="0" step="1" inputmode="numeric" placeholder="60">
+        </label>
+        <label class="planning-field" for="planning-distance"><span>Distance (km)</span>
+          <input type="number" id="planning-distance" name="distance_km" min="0" step="0.1" inputmode="decimal" placeholder="10,0">
+        </label>
+        <label class="planning-field" for="planning-elevation"><span>D+ (m)</span>
+          <input type="number" id="planning-elevation" name="elevation_m" min="0" step="1" inputmode="numeric" placeholder="100">
+        </label>
+        <label class="planning-field" for="planning-rpe"><span>RPE prévu (0-10)</span>
+          <input type="number" id="planning-rpe" name="target_rpe" min="0" max="10" step="1" inputmode="numeric" placeholder="5">
+        </label>
+        <label class="planning-field planning-field-wide" for="planning-note"><span>Note</span>
+          <textarea id="planning-note" name="note" rows="3" maxlength="1000" placeholder="Objectif, contexte…"></textarea>
+        </label>
+      </div>
+      <div class="planning-actions">
+        <button type="button" class="btn btn-ghost" id="planning-cancel">Annuler</button>
+        <button type="submit" class="btn" id="planning-save">Enregistrer</button>
       </div>
     </form>
   </dialog>

@@ -458,3 +458,19 @@ def test_planning_rejects_bad_rpe_and_unknown_id(env):
     ).status_code == 422
     assert client.put("/api/planning/999", json={"target_rpe": 5}).status_code == 404
     assert client.delete("/api/planning/999").status_code == 404
+
+
+def test_index_exposes_planning_section():
+    client = TestClient(app)
+    html = client.get("/").text
+    for element_id in (
+        'id="planning"',
+        'id="planning-summary"',
+        'id="planning-tabs"',
+        'id="planning-list"',
+        'id="planning-week"',
+        'id="planning-add"',
+        'id="planning-dialog"',
+        'id="planning-form"',
+    ):
+        assert element_id in html
