@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from strava_mcp.client import StravaAPIError
 
-from strava_forme import autosync, config, db, notify, planning, state, sync
+from strava_forme import autosync, config, db, notify, state, sync
 
 STATIC_DIR = Path(__file__).parent / "static"
 
