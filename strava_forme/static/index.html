@@ -68,7 +68,13 @@
         </div>
         <button type="button" class="btn" id="planning-add">Ajouter une séance</button>
       </div>
-      <div id="planning-summary" class="planning-summary" aria-live="polite"></div>
+      <div id="planning-summary" class="planning-summary" aria-live="polite">
+        <p class="planning-empty">Aucune séance planifiée</p>
+        <div class="planning-stat"><span class="planning-stat-label">Charge prévue (semaine)</span><span class="planning-stat-value">0</span></div>
+        <div class="planning-stat"><span class="planning-stat-label">Charge réalisée (semaine)</span><span class="planning-stat-value">0</span></div>
+        <div class="planning-stat"><span class="planning-stat-label">Écart</span><span class="planning-stat-value">0 %</span></div>
+        <div class="planning-stat"><span class="planning-stat-label">TSB à J+7</span><span class="planning-stat-value">0</span></div>
+      </div>
       <div class="planning-tabs" id="planning-tabs" role="group" aria-label="Vue du planning">
         <button type="button" class="scenario-btn is-active" data-planning-view="list" aria-pressed="true">Liste</button>
         <button type="button" class="scenario-btn" data-planning-view="week" aria-pressed="false">Semaine</button>

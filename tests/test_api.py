@@ -467,6 +467,12 @@ def test_index_exposes_week_navigation():
     assert 'data-planning-view="week"' in html
 
 
+def test_index_exposes_planning_summary_card():
+    html = TestClient(app).get("/").text
+    assert 'id="planning-summary"' in html
+    assert "TSB à J+7" in html
+
+
 def test_index_exposes_planning_section():
     client = TestClient(app)
     html = client.get("/").text

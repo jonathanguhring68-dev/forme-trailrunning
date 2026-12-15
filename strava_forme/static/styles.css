@@ -911,6 +911,10 @@ td.empty {
   margin-bottom: 14px;
 }
 
+.planning-summary .planning-empty {
+  grid-column: 1 / -1;
+}
+
 .planning-stat {
   display: flex;
   flex-direction: column;

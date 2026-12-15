@@ -305,6 +305,34 @@
     return series;
   }
 
+  function buildForecastSeries(daily, forecast) {
+    if (!Array.isArray(forecast) || forecast.length === 0) return null;
+    var last = null;
+    (daily || []).forEach(function (point) {
+      if (!point || !point.day || point.ctl === null || point.ctl === undefined || point.ctl === "") return;
+      var value = finiteNumber(point.ctl);
+      if (value === null) return;
+      last = { x: String(point.day), y: value };
+    });
+    if (!last) return null;
+    var points = [{ x: last.x, y: last.y }];
+    forecast.forEach(function (point) {
+      if (!point || !point.day || point.ctl === null || point.ctl === undefined || point.ctl === "") return;
+      var value = finiteNumber(point.ctl);
+      if (value === null) return;
+      points.push({ x: String(point.day), y: value });
+    });
+    if (points.length < 2) return null;
+    return {
+      name: "CTL prévu (planning)",
+      color: "#f59e0b",
+      dashed: true,
+      width: 2,
+      showInLegend: true,
+      points: points
+    };
+  }
+
   function loadByDayMap(daily, projectionPoints) {
     var map = Object.create(null);
     (daily || []).forEach(function (point) {
@@ -343,6 +371,9 @@
       return;
     }
 
+    var forecastSeries = buildForecastSeries(daily, state && state.forecast);
+    if (forecastSeries) series.push(forecastSeries);
+
     var loads = loadByDayMap(daily, projectionPoints);
 
     window.charts.lineChart(els.loadChart, series, {
@@ -375,7 +406,7 @@
           }
         });
         // Build ordered unique by metric name, preferring non-dashed.
-        var orderedNames = ["CTL (forme)", "ATL (fatigue)", "TSB (fraîcheur)"];
+        var orderedNames = ["CTL (forme)", "ATL (fatigue)", "TSB (fraîcheur)", "CTL prévu (planning)"];
         orderedNames.forEach(function (name) {
           var chosen = null;
           ctx.items.forEach(function (item) {
@@ -1227,7 +1258,20 @@
     return stat;
   }
 
-  function renderPlanningSummary(summary) {
+  function hasFuturePlanningSessions(payload) {
+    var source = payload && typeof payload === "object" ? payload : currentPlanning;
+    if (!source || !Array.isArray(source.sessions)) {
+      source = currentPlanning;
+    }
+    if (!source || !Array.isArray(source.sessions)) return null;
+    var today = planningToday(source) || localDayString(new Date());
+    return source.sessions.some(function (session) {
+      if (!session || typeof session !== "object" || session.deleted) return false;
+      return String(session.day || "") >= today;
+    });
+  }
+
+  function renderPlanningSummary(summary, payload) {
     if (!els.planningSummary) return;
     els.planningSummary.textContent = "";
     if (!summary || typeof summary !== "object") {
@@ -1237,6 +1281,21 @@
       els.planningSummary.appendChild(empty);
       return;
     }
+    if (hasFuturePlanningSessions(payload) === false) {
+      var noFuture = document.createElement("p");
+      noFuture.className = "planning-empty";
+      noFuture.textContent = "Aucune séance planifiée";
+      els.planningSummary.appendChild(noFuture);
+      els.planningSummary.appendChild(
+        planningStat("Charge prévue (semaine)", formatLoadValue(0))
+      );
+      els.planningSummary.appendChild(
+        planningStat("Charge réalisée (semaine)", formatLoadValue(0))
+      );
+      els.planningSummary.appendChild(planningStat("Écart", formatDeltaPct(0)));
+      els.planningSummary.appendChild(planningStat("TSB à J+7", formatLoadValue(0)));
+      return;
+    }
     els.planningSummary.appendChild(
       planningStat("Charge prévue (semaine)", formatLoadValue(summary.week_planned_load))
     );
@@ -1244,7 +1303,7 @@
       planningStat("Charge réalisée (semaine)", formatLoadValue(summary.week_actual_load))
     );
     els.planningSummary.appendChild(planningStat("Écart", formatDeltaPct(summary.delta_pct)));
-    els.planningSummary.appendChild(planningStat("TSB J+7", formatLoadValue(summary.tsb_j7)));
+    els.planningSummary.appendChild(planningStat("TSB à J+7", formatLoadValue(summary.tsb_j7)));
   }
 
   function planningDetail(text) {
@@ -1532,7 +1591,7 @@
   function renderPlanning(payload) {
     if (!els.planningList) return;
     var data = payload && typeof payload === "object" ? payload : {};
-    renderPlanningSummary(data.summary);
+    renderPlanningSummary(data.summary, data);
 
     var today = planningToday(data);
     var sessions = (Array.isArray(data.sessions) ? data.sessions.slice() : []).filter(
