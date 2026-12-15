@@ -22,6 +22,12 @@
     month: "short",
     year: "numeric"
   });
+  var WEEKDAY = new Intl.DateTimeFormat("fr-FR", { weekday: "short" });
+  var WEEK_LABEL = new Intl.DateTimeFormat("fr-FR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric"
+  });
 
   var SPORT_LABELS = {
     Run: "Course",
@@ -115,6 +121,7 @@
   var currentPlanningId = null;
   var planningSaving = false;
   var currentPlanningView = "list";
+  var weekOffset = 0;
 
   function formatKm(value) {
     return KM.format(Number(value) || 0);
@@ -1343,6 +1350,177 @@
     return card;
   }
 
+  function planningDayDate(iso) {
+    if (!iso) return null;
+    var parts = String(iso).split("-").map(Number);
+    if (parts.length !== 3 || !parts.every(Number.isFinite)) return null;
+    return new Date(parts[0], parts[1] - 1, parts[2]);
+  }
+
+  function weekStart(date, offset) {
+    var base =
+      date instanceof Date
+        ? new Date(date.getFullYear(), date.getMonth(), date.getDate())
+        : planningDayDate(date);
+    if (!base || Number.isNaN(base.getTime())) {
+      var now = new Date();
+      base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    }
+    var shift = finiteNumber(offset);
+    if (shift === null) shift = 0;
+    shift = Math.trunc(shift);
+    var mondayOffset = (base.getDay() + 6) % 7;
+    return new Date(
+      base.getFullYear(),
+      base.getMonth(),
+      base.getDate() - mondayOffset + shift * 7
+    );
+  }
+
+  function planningWeekPill(session) {
+    var pill = document.createElement("button");
+    pill.type = "button";
+    pill.className = "planning-week-pill";
+    pill.setAttribute("data-planning-id", String(session.id));
+    var label = sportLabel(session.sport);
+    var hasDuration =
+      session.duration_s !== null &&
+      session.duration_s !== undefined &&
+      finiteNumber(session.duration_s) !== null;
+    if (hasDuration) {
+      label += " · " + formatDuration(session.duration_s);
+      if (finiteNumber(session.planned_load) !== null) {
+        label += " · " + formatLoadValue(session.planned_load);
+      }
+    }
+    pill.textContent = label;
+    pill.title = session.name ? String(session.name) : label;
+    pill.setAttribute(
+      "aria-label",
+      "Modifier la séance " +
+        (session.name ? String(session.name) : label) +
+        " le " +
+        formatDay(session.day)
+    );
+    return pill;
+  }
+
+  function renderPlanningWeek(sessions) {
+    if (!els.planningWeek) return;
+    var today =
+      planningDayDate(planningToday(currentPlanning)) ||
+      (function () {
+        var now = new Date();
+        return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      })();
+    var todayStr = localDayString(today);
+    var start = weekStart(today, weekOffset);
+    var end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+
+    var byDay = Object.create(null);
+    var weekSessions = (Array.isArray(sessions) ? sessions.slice() : []).filter(
+      function (session) {
+        return session && typeof session === "object" && !session.deleted;
+      }
+    );
+    weekSessions.sort(function (a, b) {
+      var dayA = String(a.day || "");
+      var dayB = String(b.day || "");
+      if (dayA !== dayB) return dayA < dayB ? -1 : 1;
+      var timeA = String(a.start_time || "");
+      var timeB = String(b.start_time || "");
+      if (timeA !== timeB) return timeA < timeB ? -1 : 1;
+      return Number(a.id || 0) - Number(b.id || 0);
+    });
+    weekSessions.forEach(function (session) {
+      var day = String(session.day || "");
+      if (!planningDayDate(day)) return;
+      if (!byDay[day]) byDay[day] = [];
+      byDay[day].push(session);
+    });
+
+    els.planningWeek.textContent = "";
+
+    var nav = document.createElement("div");
+    nav.className = "planning-week-nav";
+    nav.setAttribute("role", "group");
+    nav.setAttribute("aria-label", "Navigation par semaine");
+
+    var prevButton = document.createElement("button");
+    prevButton.type = "button";
+    prevButton.className = "scenario-btn planning-week-btn";
+    prevButton.setAttribute("data-week-offset", "-1");
+    prevButton.setAttribute("aria-label", "Semaine précédente");
+    prevButton.textContent = "‹";
+    nav.appendChild(prevButton);
+
+    var weekLabel = document.createElement("span");
+    weekLabel.className = "planning-week-label";
+    weekLabel.id = "planning-week-label";
+    weekLabel.setAttribute("aria-live", "polite");
+    weekLabel.textContent =
+      WEEK_LABEL.format(start) + " – " + WEEK_LABEL.format(end);
+    nav.appendChild(weekLabel);
+
+    var nextButton = document.createElement("button");
+    nextButton.type = "button";
+    nextButton.className = "scenario-btn planning-week-btn";
+    nextButton.setAttribute("data-week-offset", "1");
+    nextButton.setAttribute("aria-label", "Semaine suivante");
+    nextButton.textContent = "›";
+    nav.appendChild(nextButton);
+    els.planningWeek.appendChild(nav);
+
+    var scroll = document.createElement("div");
+    scroll.className = "planning-week-scroll";
+    var grid = document.createElement("div");
+    grid.className = "planning-week-grid";
+    grid.id = "planning-week-grid";
+
+    for (var i = 0; i < 7; i += 1) {
+      var dayDate = new Date(
+        start.getFullYear(),
+        start.getMonth(),
+        start.getDate() + i
+      );
+      var dayStr = localDayString(dayDate);
+      var cell = document.createElement("div");
+      cell.className =
+        "planning-week-day" +
+        (weekOffset === 0 && dayStr === todayStr ? " is-today" : "");
+      var head = document.createElement("div");
+      head.className = "planning-week-day-head";
+      head.textContent = WEEKDAY.format(dayDate) + " " + dayDate.getDate();
+      cell.appendChild(head);
+      (byDay[dayStr] || []).forEach(function (session) {
+        cell.appendChild(planningWeekPill(session));
+      });
+      grid.appendChild(cell);
+    }
+    scroll.appendChild(grid);
+    els.planningWeek.appendChild(scroll);
+  }
+
+  function onPlanningWeekClick(event) {
+    if (!event.target.closest) return;
+    var navButton = event.target.closest("[data-week-offset]");
+    if (navButton && els.planningWeek && els.planningWeek.contains(navButton)) {
+      var delta = finiteNumber(navButton.getAttribute("data-week-offset"));
+      if (delta === null) return;
+      weekOffset += Math.trunc(delta);
+      var sessions =
+        currentPlanning && Array.isArray(currentPlanning.sessions)
+          ? currentPlanning.sessions
+          : [];
+      renderPlanningWeek(sessions);
+      return;
+    }
+    var pill = event.target.closest("[data-planning-id]");
+    if (!pill || !els.planningWeek || !els.planningWeek.contains(pill)) return;
+    var session = findPlanningSession(pill.getAttribute("data-planning-id"));
+    if (session) openPlanningDialog(session);
+  }
+
   function renderPlanning(payload) {
     if (!els.planningList) return;
     var data = payload && typeof payload === "object" ? payload : {};
@@ -1381,12 +1559,7 @@
       els.planningList.appendChild(fragment);
     }
 
-    if (els.planningWeek && !els.planningWeek.childNodes.length) {
-      var weekEmpty = document.createElement("p");
-      weekEmpty.className = "planning-empty";
-      weekEmpty.textContent = "Calendrier hebdomadaire bientôt disponible.";
-      els.planningWeek.appendChild(weekEmpty);
-    }
+    renderPlanningWeek(Array.isArray(data.sessions) ? data.sessions : []);
     setPlanningView(currentPlanningView);
   }
 
@@ -1399,6 +1572,7 @@
       if (!response.ok) throw new Error("HTTP " + response.status);
       var payload = await response.json();
       currentPlanning = payload;
+      weekOffset = 0;
       renderPlanning(payload);
       return payload;
     } catch (error) {
@@ -1805,6 +1979,9 @@
   }
   if (els.planningList) {
     els.planningList.addEventListener("click", onPlanningListClick);
+  }
+  if (els.planningWeek) {
+    els.planningWeek.addEventListener("click", onPlanningWeekClick);
   }
   if (els.planningAdd) {
     els.planningAdd.addEventListener("click", function () {

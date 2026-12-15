@@ -460,6 +460,13 @@ def test_planning_rejects_bad_rpe_and_unknown_id(env):
     assert client.delete("/api/planning/999").status_code == 404
 
 
+def test_index_exposes_week_navigation():
+    html = TestClient(app).get("/").text
+    assert 'data-week-offset="-1"' in html
+    assert 'data-week-offset="1"' in html
+    assert 'data-planning-view="week"' in html
+
+
 def test_index_exposes_planning_section():
     client = TestClient(app)
     html = client.get("/").text

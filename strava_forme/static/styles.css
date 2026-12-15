@@ -1036,6 +1036,105 @@ td.empty {
   min-height: 120px;
 }
 
+.planning-week-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.planning-week-btn {
+  flex: none;
+  min-width: 40px;
+  min-height: 34px;
+  padding: 7px 10px;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.planning-week-label {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.planning-week-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.planning-week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.planning-week-day {
+  min-width: 0;
+  min-height: 120px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.planning-week-day.is-today {
+  border-color: var(--orange);
+  background: #fff7ed;
+  box-shadow: inset 0 0 0 1px var(--orange);
+}
+
+.planning-week-day-head {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.planning-week-day.is-today .planning-week-day-head {
+  color: var(--orange-dark);
+}
+
+.planning-week-pill {
+  display: block;
+  width: 100%;
+  margin: 0 0 6px;
+  padding: 5px 7px;
+  border: 1px solid #fdba74;
+  border-radius: 8px;
+  background: #ffedd5;
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: break-word;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.planning-week-pill:last-child {
+  margin-bottom: 0;
+}
+
+.planning-week-pill:hover {
+  border-color: var(--orange-dark);
+  background: #fed7aa;
+}
+
+.planning-week-pill:focus-visible {
+  outline: 3px solid rgba(252, 76, 2, 0.35);
+  outline-offset: 1px;
+}
+
 .planning-dialog {
   width: min(640px, calc(100vw - 32px));
   max-height: min(90vh, 760px);
@@ -1171,6 +1270,10 @@ td.empty {
 
   .planning-form {
     padding: 18px 16px 16px;
+  }
+
+  .planning-week-grid {
+    min-width: 640px;
   }
 }
 

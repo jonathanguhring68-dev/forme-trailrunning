@@ -74,7 +74,16 @@
         <button type="button" class="scenario-btn" data-planning-view="week" aria-pressed="false">Semaine</button>
       </div>
       <div id="planning-list" class="planning-list"></div>
-      <div id="planning-week" class="planning-week" hidden></div>
+      <div id="planning-week" class="planning-week" hidden>
+        <div class="planning-week-nav" role="group" aria-label="Navigation par semaine">
+          <button type="button" class="scenario-btn planning-week-btn" data-week-offset="-1" aria-label="Semaine précédente">‹</button>
+          <span class="planning-week-label" id="planning-week-label" aria-live="polite">Semaine en cours</span>
+          <button type="button" class="scenario-btn planning-week-btn" data-week-offset="1" aria-label="Semaine suivante">›</button>
+        </div>
+        <div class="planning-week-scroll">
+          <div class="planning-week-grid" id="planning-week-grid"></div>
+        </div>
+      </div>
     </section>
 
     <section class="card table-card" aria-label="Activités récentes">
