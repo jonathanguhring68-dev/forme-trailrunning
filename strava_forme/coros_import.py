@@ -1,4 +1,4 @@
-"""Import COROS daily metrics into ``coros_daily``.
+"""Import COROS daily metrics and training schedule.
 
 Each tool is called through the injected ``call`` function (see
 ``coros_source.call_tool``), parsed with ``coros_parse``, merged per day
@@ -9,12 +9,12 @@ and does not stop the other calls.
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from strava_forme import coros_parse, db
 from strava_forme.coros_source import CorosError
 
-__all__ = ["CorosError", "import_metrics"]
+__all__ = ["CorosError", "import_metrics", "import_schedule"]
 
 _RAW_LIMIT = 20000
 
@@ -163,3 +163,215 @@ def import_metrics(
 
     db.upsert_coros_daily(conn, rows, fetched_at)
     return {"days": len(rows), "errors": errors}
+
+
+_SCHEDULE_UPSERT_SQL = """
+INSERT INTO planned_sessions (
+  source, external_id, day, start_time, sport, name,
+  duration_s, distance_m, elevation_m, target_rpe, planned_load, note,
+  raw_json, created_at, updated_at, edited, deleted
+) VALUES (
+  'coros', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0
+)
+ON CONFLICT(source, external_id) DO UPDATE SET
+  day = excluded.day,
+  start_time = excluded.start_time,
+  sport = excluded.sport,
+  name = excluded.name,
+  duration_s = excluded.duration_s,
+  distance_m = excluded.distance_m,
+  elevation_m = excluded.elevation_m,
+  target_rpe = excluded.target_rpe,
+  planned_load = excluded.planned_load,
+  note = excluded.note,
+  raw_json = excluded.raw_json,
+  updated_at = excluded.updated_at
+WHERE planned_sessions.edited = 0 AND planned_sessions.deleted = 0
+"""
+
+_SCHEDULE_FIELDS = [
+    "day",
+    "start_time",
+    "sport",
+    "name",
+    "duration_s",
+    "distance_m",
+    "elevation_m",
+    "target_rpe",
+    "planned_load",
+    "note",
+    "raw_json",
+]
+
+
+def import_schedule(
+    conn,
+    call,
+    today: date,
+    past_days: int = 60,
+    future_days: int = 30,
+) -> dict:
+    """Fetch the COROS training schedule and upsert it into planned sessions.
+
+    The window is ``today - past_days`` … ``today + future_days`` (COROS
+    dates formatted ``yyyyMMdd``); past sessions are imported too, for
+    planned-vs-actual comparison. A local edit (``edited = 1``) or deletion
+    (``deleted = 1``) is never overwritten. After the upserts, still-visible
+    COROS rows in the window whose ``external_id`` no longer appears in the
+    schedule are soft-hidden (``deleted = 1``).
+
+    Returns ``{"seen", "created", "updated", "hidden", "errors"}`` where
+    ``seen`` is the number of distinct ``external_id`` values in the
+    fetched schedule, ``created``/``updated`` count the new rows inserted
+    and the existing unedited rows whose values actually changed, and
+    ``hidden`` counts the rows soft-hidden by this call. If fetching the
+    schedule itself fails, nothing is written or hidden and the failure is
+    reported in ``errors``.
+    """
+    fetched_at = datetime.now(timezone.utc).isoformat()
+    errors: list[str] = []
+
+    window_start = today - timedelta(days=past_days)
+    window_end = today + timedelta(days=future_days)
+
+    try:
+        text = call(
+            "queryTrainingSchedule",
+            {
+                "startDate": window_start.strftime("%Y%m%d"),
+                "endDate": window_end.strftime("%Y%m%d"),
+            },
+        )
+    except CorosError as exc:
+        errors.append(f"queryTrainingSchedule: {exc}")
+        return {"seen": 0, "created": 0, "updated": 0, "hidden": 0, "errors": errors}
+    if text is None:
+        text = ""
+    elif not isinstance(text, str):
+        text = str(text)
+
+    parsed_rows = coros_parse.parse_schedule(text)
+
+    # Sports per plan, on today -> today+27 (window <= 28 days). A failure
+    # here is non-fatal: the affected sessions fall back to a default sport.
+    plan_ids: list[str] = []
+    for parsed in parsed_rows:
+        plan_id = parsed.get("plan_id")
+        if plan_id and plan_id not in plan_ids:
+            plan_ids.append(plan_id)
+
+    sports_by_plan: dict[str, dict[str, str]] = {}
+    plan_window_end = today + timedelta(days=27)
+    for plan_id in plan_ids:
+        try:
+            plan_text = call(
+                "queryTrainingPlanDetails",
+                {
+                    "planId": plan_id,
+                    "startDate": today.strftime("%Y%m%d"),
+                    "endDate": plan_window_end.strftime("%Y%m%d"),
+                },
+            )
+        except CorosError as exc:
+            errors.append(f"queryTrainingPlanDetails: {exc}")
+            continue
+        if plan_text is None:
+            plan_text = ""
+        elif not isinstance(plan_text, str):
+            plan_text = str(plan_text)
+        sports_by_plan[plan_id] = coros_parse.parse_plan_sports(plan_text)
+
+    seen: set[str] = set()
+    created = 0
+    updated = 0
+
+    for parsed in parsed_rows:
+        day = parsed.get("day")
+        if not day:
+            continue
+        plan_id = parsed.get("plan_id")
+        external_id = f"{plan_id}:{parsed.get('id_in_plan')}"
+        seen.add(external_id)
+
+        sport = sports_by_plan.get(plan_id, {}).get(day) if plan_id else None
+        if sport is None:
+            sport = "Run" if plan_id else "Autre"
+
+        values = {
+            "day": day,
+            "start_time": None,
+            "sport": sport,
+            "name": parsed.get("name"),
+            "duration_s": parsed.get("duration_s"),
+            "distance_m": parsed.get("distance_m"),
+            "elevation_m": None,
+            "target_rpe": None,
+            "planned_load": parsed.get("planned_load"),
+            "note": None,
+            "raw_json": json.dumps(parsed, ensure_ascii=False, sort_keys=True),
+        }
+
+        existing = conn.execute(
+            "SELECT * FROM planned_sessions WHERE source = 'coros' AND external_id = ?",
+            (external_id,),
+        ).fetchone()
+
+        if existing is not None:
+            if existing["edited"] or existing["deleted"]:
+                continue
+            if all(existing[field] == values[field] for field in _SCHEDULE_FIELDS):
+                continue
+            updated += 1
+        else:
+            created += 1
+
+        conn.execute(
+            _SCHEDULE_UPSERT_SQL,
+            (
+                external_id,
+                values["day"],
+                values["start_time"],
+                values["sport"],
+                values["name"],
+                values["duration_s"],
+                values["distance_m"],
+                values["elevation_m"],
+                values["target_rpe"],
+                values["planned_load"],
+                values["note"],
+                values["raw_json"],
+                fetched_at,
+                fetched_at,
+            ),
+        )
+
+    # Soft-hide COROS rows in the window that disappeared from COROS.
+    candidates = conn.execute(
+        """
+        SELECT id, external_id FROM planned_sessions
+        WHERE source = 'coros' AND edited = 0 AND deleted = 0
+          AND day BETWEEN ? AND ?
+        """,
+        (window_start.isoformat(), window_end.isoformat()),
+    ).fetchall()
+    hidden = 0
+    for candidate in candidates:
+        if candidate["external_id"] in seen:
+            continue
+        cur = conn.execute(
+            """
+            UPDATE planned_sessions SET deleted = 1, updated_at = ?
+            WHERE id = ? AND edited = 0 AND deleted = 0
+            """,
+            (fetched_at, candidate["id"]),
+        )
+        hidden += cur.rowcount
+
+    conn.commit()
+    return {
+        "seen": len(seen),
+        "created": created,
+        "updated": updated,
+        "hidden": hidden,
+        "errors": errors,
+    }
