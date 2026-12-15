@@ -191,6 +191,39 @@ Distance, temps, charge et alertes incluent **toutes** les activités Strava
 course à pied. Les sports connus ont un libellé français ; les autres affichent
 leur type Strava brut.
 
+## Planning prévisionnel
+
+La section **Planning** permet d'anticiper les séances à venir. Clique sur
+**Ajouter une séance**, puis renseigne au minimum la date et le sport ; le nom,
+la durée (minutes), la distance (km), le D+, le RPE prévu (0-10) et une note
+sont optionnels. Une séance peut ensuite être modifiée ou supprimée.
+
+Deux vues sont disponibles : **Liste** (les séances des 60 jours précédents
+aux 90 jours suivants, par date croissante) et **Semaine** (grille de 7 jours,
+navigable avec ‹ ›). Le résumé compare la charge prévue de la semaine en cours (lundi -
+dimanche) à la charge déjà réalisée et affiche l'écart en pourcentage ainsi
+que le TSB projeté à J+7 si le plan était suivi.
+
+La charge prévue d'une séance (en sRPE) vaut **RPE cible × durée en minutes**.
+Si la séance ne précise pas de RPE cible, un RPE par défaut propre au sport
+s'applique (5 pour la course et le vélo, 6 pour la natation, la musculation et
+les autres entraînements, 4 sinon) ; une charge stockée explicitement, quand
+elle existe, prime sur ce calcul. Sans durée, la charge comptée est de 0.
+
+Quand au moins une séance future a une charge prévue, le graphique de forme
+affiche en plus la série **« CTL prévu (planning) »**, projetée à partir du
+plan sur au moins 28 jours (horizon prolongé jusqu'à deux semaines après la
+dernière séance prévue, sans dépasser 90 jours). Sans séance future, cette
+série n'apparaît pas.
+
+Si la charge prévue de la semaine dépasse 130 % de la moyenne des quatre
+dernières semaines (28 jours précédant aujourd'hui, divisée par 4), une
+alerte « Semaine prévue trop chargée » est affichée.
+
+Pour l'instant, les séances du planning sont créées manuellement. L'import
+des séances du calendrier COROS arrivera avec le plan B ; le schéma de la
+table `planned_sessions` est déjà prêt pour ces séances importées.
+
 ## Tests
 
 ```bash
