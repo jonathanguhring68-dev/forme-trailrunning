@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from strava_mcp.client import StravaAPIError
 
-from strava_forme import autosync, config, db, notify, state, sync
+from strava_forme import autosync, config, db, notify, planning, state, sync
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -111,6 +111,29 @@ class FeedbackPayload(BaseModel):
     mood: int | None = Field(default=None, ge=1, le=5)
     note: str | None = None
 
+class PlannedSessionCreate(BaseModel):
+    day: str
+    sport: str
+    start_time: str | None = None
+    name: str | None = None
+    duration_s: int | None = Field(default=None, ge=0)
+    distance_m: float | None = Field(default=None, ge=0)
+    elevation_m: float | None = Field(default=None, ge=0)
+    target_rpe: int | None = Field(default=None, ge=0, le=10)
+    note: str | None = None
+
+
+class PlannedSessionUpdate(BaseModel):
+    day: str | None = None
+    sport: str | None = None
+    start_time: str | None = None
+    name: str | None = None
+    duration_s: int | None = Field(default=None, ge=0)
+    distance_m: float | None = Field(default=None, ge=0)
+    elevation_m: float | None = Field(default=None, ge=0)
+    target_rpe: int | None = Field(default=None, ge=0, le=10)
+    note: str | None = None
+
 
 @app.get("/api/state")
 async def get_state(
@@ -181,3 +204,72 @@ async def post_feedback(
         now=now,
     )
     return {"ok": True, "activity_id": payload.activity_id}
+
+
+def _session_dict(row) -> dict[str, Any]:
+    return {
+        "id": int(row["id"]),
+        "source": row["source"],
+        "external_id": row["external_id"],
+        "day": row["day"],
+        "start_time": row["start_time"],
+        "sport": row["sport"],
+        "name": row["name"],
+        "duration_s": row["duration_s"],
+        "distance_m": row["distance_m"],
+        "elevation_m": row["elevation_m"],
+        "target_rpe": row["target_rpe"],
+        "planned_load": row["planned_load"],
+        "note": row["note"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "edited": int(row["edited"] or 0),
+        "deleted": int(row["deleted"] or 0),
+    }
+
+
+@app.get("/api/planning")
+async def get_planning(conn=Depends(get_conn)) -> dict[str, Any]:
+    today = date.today()
+    since = (today - timedelta(days=60)).isoformat()
+    until = (today + timedelta(days=90)).isoformat()
+    rows = db.get_planned_sessions(conn, since, until)
+    state_payload = state.build_state(conn, today=today)
+    return {
+        "today": today.isoformat(),
+        "sessions": [_session_dict(row) for row in rows],
+        "summary": state_payload["planning"],
+    }
+
+
+@app.post("/api/planning", status_code=201)
+async def post_planning(
+    payload: PlannedSessionCreate, conn=Depends(get_conn)
+) -> dict[str, Any]:
+    now = datetime.now(timezone.utc).isoformat()
+    session_id = db.insert_planned_session(conn, payload.model_dump(), now)
+    row = db.get_planned_session(conn, session_id)
+    return {"ok": True, "session": _session_dict(row)}
+
+
+@app.put("/api/planning/{session_id}")
+async def put_planning(
+    session_id: int, payload: PlannedSessionUpdate, conn=Depends(get_conn)
+) -> dict[str, Any]:
+    values = payload.model_dump(exclude_unset=True)
+    if not values:
+        raise HTTPException(status_code=422, detail="No fields to update")
+    now = datetime.now(timezone.utc).isoformat()
+    updated = db.update_planned_session(conn, session_id, values, now)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Session not found")
+    row = db.get_planned_session(conn, session_id)
+    return {"ok": True, "session": _session_dict(row)}
+
+
+@app.delete("/api/planning/{session_id}")
+async def delete_planning(session_id: int, conn=Depends(get_conn)) -> dict[str, Any]:
+    deleted = db.delete_planned_session(conn, session_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"ok": True}

@@ -418,3 +418,43 @@ def test_post_sync_notifier_failure_does_not_break_sync(env):
 
     assert response.status_code == 200
     assert response.json()["added"] == 1
+
+
+def test_planning_crud_endpoints(env):
+    client, _db_path = env
+    payload = {
+        "day": "2026-12-15",
+        "sport": "Run",
+        "name": "Footing",
+        "duration_s": 3600,
+        "target_rpe": 5,
+    }
+
+    created = client.post("/api/planning", json=payload)
+    assert created.status_code == 201
+    session = created.json()["session"]
+    assert session["source"] == "manual"
+    assert session["target_rpe"] == 5
+
+    listing = client.get("/api/planning").json()
+    assert [item["id"] for item in listing["sessions"]] == [session["id"]]
+
+    updated = client.put(
+        f"/api/planning/{session['id']}", json={"target_rpe": 7}
+    )
+    assert updated.status_code == 200
+    assert updated.json()["session"]["target_rpe"] == 7
+
+    deleted = client.delete(f"/api/planning/{session['id']}")
+    assert deleted.status_code == 200
+    assert client.get("/api/planning").json()["sessions"] == []
+
+
+def test_planning_rejects_bad_rpe_and_unknown_id(env):
+    client, _db_path = env
+    assert client.post(
+        "/api/planning",
+        json={"day": "2026-12-15", "sport": "Run", "target_rpe": 11},
+    ).status_code == 422
+    assert client.put("/api/planning/999", json={"target_rpe": 5}).status_code == 404
+    assert client.delete("/api/planning/999").status_code == 404
