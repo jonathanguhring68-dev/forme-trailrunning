@@ -101,7 +101,13 @@
     planningRpe: document.getElementById("planning-rpe"),
     planningNote: document.getElementById("planning-note"),
     planningCancel: document.getElementById("planning-cancel"),
-    planningSave: document.getElementById("planning-save")
+    planningSave: document.getElementById("planning-save"),
+    corosRecovery: document.getElementById("coros-recovery"),
+    corosSync: document.getElementById("coros-sync"),
+    corosStatus: document.getElementById("coros-status"),
+    corosBanner: document.getElementById("coros-banner"),
+    corosMetrics: document.getElementById("coros-metrics"),
+    rpeSleepHint: document.getElementById("rpe-sleep-hint")
   };
 
   var syncing = false;
@@ -122,6 +128,7 @@
   var planningSaving = false;
   var currentPlanningView = "list";
   var weekOffset = 0;
+  var corosSyncing = false;
 
   function formatKm(value) {
     return KM.format(Number(value) || 0);
@@ -701,12 +708,133 @@
     els.activities.appendChild(fragment);
   }
 
+  function corosStat(label, value) {
+    var stat = document.createElement("div");
+    stat.className = "coros-stat";
+    var labelElement = document.createElement("span");
+    labelElement.className = "coros-stat-label";
+    labelElement.textContent = label;
+    stat.appendChild(labelElement);
+    var valueElement = document.createElement("span");
+    valueElement.className = "coros-stat-value";
+    valueElement.textContent = value;
+    stat.appendChild(valueElement);
+    return stat;
+  }
+
+  function corosIntText(value) {
+    var n = finiteNumber(value);
+    if (n === null) return "—";
+    return INTEGER.format(Math.round(n));
+  }
+
+  function corosUnitText(text, unit) {
+    return text === "—" ? text : text + " " + unit;
+  }
+
+  function showCorosBanner(message) {
+    if (!els.corosBanner) return;
+    els.corosBanner.setAttribute("role", "alert");
+    els.corosBanner.textContent = message;
+    els.corosBanner.hidden = false;
+  }
+
+  function renderCoros(state) {
+    var coros =
+      state && state.coros && typeof state.coros === "object"
+        ? state.coros
+        : {};
+    var error = coros.error ? String(coros.error) : "";
+
+    if (els.corosStatus) {
+      if (error) {
+        els.corosStatus.textContent = "Erreur : " + error;
+      } else if (coros.synced_at) {
+        els.corosStatus.textContent =
+          "Synchronisé le " + formatSync(coros.synced_at);
+      } else {
+        els.corosStatus.textContent = "Jamais synchronisé";
+      }
+    }
+
+    if (els.corosBanner) {
+      if (error) {
+        showCorosBanner(
+          "Session COROS expirée : relance `coros-mcp login-start` — " + error
+        );
+      } else {
+        els.corosBanner.textContent = "";
+        els.corosBanner.hidden = true;
+      }
+    }
+
+    if (!els.corosMetrics) return;
+    els.corosMetrics.textContent = "";
+
+    var today =
+      coros.today && typeof coros.today === "object" ? coros.today : null;
+    if (!today) {
+      var empty = document.createElement("p");
+      empty.className = "coros-empty";
+      empty.textContent = "Aucune donnée COROS — synchronise";
+      els.corosMetrics.appendChild(empty);
+      return;
+    }
+
+    var sleepParts = [];
+    if (finiteNumber(today.sleep_total_s) !== null) {
+      sleepParts.push(formatDuration(today.sleep_total_s));
+    }
+    if (finiteNumber(today.sleep_score) !== null) {
+      sleepParts.push(corosIntText(today.sleep_score) + " /100");
+    }
+
+    var recoveryParts = [];
+    if (finiteNumber(today.recovery_pct) !== null) {
+      recoveryParts.push(corosIntText(today.recovery_pct) + " %");
+    }
+    if (today.recovery_level) recoveryParts.push(String(today.recovery_level));
+
+    els.corosMetrics.appendChild(
+      corosStat(
+        "Sommeil",
+        sleepParts.length > 0 ? sleepParts.join(" · ") : "—"
+      )
+    );
+    els.corosMetrics.appendChild(
+      corosStat("HRV", corosUnitText(corosIntText(today.hrv), "ms"))
+    );
+    els.corosMetrics.appendChild(
+      corosStat(
+        "FC de repos",
+        corosUnitText(corosIntText(today.resting_hr), "bpm")
+      )
+    );
+    els.corosMetrics.appendChild(corosStat("Stress", corosIntText(today.stress)));
+    els.corosMetrics.appendChild(
+      corosStat("Charge courte", formatLoadValue(today.training_load_short))
+    );
+    els.corosMetrics.appendChild(
+      corosStat("Charge longue", formatLoadValue(today.training_load_long))
+    );
+    els.corosMetrics.appendChild(
+      corosStat(
+        "Récupération",
+        recoveryParts.length > 0 ? recoveryParts.join(" · ") : "—"
+      )
+    );
+    els.corosMetrics.appendChild(
+      corosStat("VO2max", formatLoadValue(today.vo2max))
+    );
+  }
+
   function render(state) {
     currentState = state;
     els.lastSync.textContent =
       "Dernière synchro : " + formatSync(state.last_sync);
     renderAlerts(state);
     renderKpis(state);
+    renderCoros(state);
     renderScenario(state);
     renderCharts(state);
     renderActivities(state);
@@ -714,6 +842,7 @@
 
   function renderUnavailable() {
     currentState = null;
+    renderCoros(null);
     if (els.alerts) {
       els.alerts.textContent = "";
       els.alerts.hidden = true;
@@ -789,6 +918,11 @@
     els.rpeError.hidden = false;
   }
 
+  function setSleepCorosHintVisible(visible) {
+    if (!els.rpeSleepHint) return;
+    els.rpeSleepHint.hidden = !visible;
+  }
+
   function resetRpeForm() {
     if (!els.rpeForm) return;
     els.rpeForm.reset();
@@ -797,6 +931,7 @@
       radio.checked = false;
     });
     clearRpeError();
+    setSleepCorosHintVisible(false);
   }
 
   function statCell(label, value) {
@@ -847,6 +982,70 @@
     els.rpeTitle.textContent = rated ? "Modifie ta note" : "Note ta sortie";
   }
 
+  function estimatedCorosSleep(day) {
+    if (!currentState || day === null || day === undefined || day === "") {
+      return null;
+    }
+    var dayStr = String(day);
+    var wellnessList = Array.isArray(currentState.wellness)
+      ? currentState.wellness
+      : [];
+    var entry = null;
+    for (var i = 0; i < wellnessList.length; i += 1) {
+      if (
+        wellnessList[i] &&
+        String(wellnessList[i].day || "") === dayStr
+      ) {
+        entry = wellnessList[i];
+        break;
+      }
+    }
+    // A manual Hooper sleep always wins over the COROS estimate.
+    if (entry && entry.sleep_source === "hooper") return null;
+    if (entry && entry.sleep_source === "coros") {
+      var merged = finiteNumber(entry.sleep);
+      if (merged !== null) return Math.round(merged);
+    }
+    // COROS-only day with no wellness row: sleep_source stays None, so fall
+    // back to today's COROS estimate.
+    var coros =
+      currentState.coros && typeof currentState.coros === "object"
+        ? currentState.coros
+        : null;
+    var todayRow =
+      coros && coros.today && typeof coros.today === "object"
+        ? coros.today
+        : null;
+    if (todayRow && String(currentState.today || "") === dayStr) {
+      var estimated = finiteNumber(todayRow.sleep_estimated);
+      if (estimated !== null) return Math.round(estimated);
+    }
+    return null;
+  }
+
+  function preselectCorosSleep(day) {
+    if (!els.rpeSleep) return;
+    // Never overwrite a choice already made by the user.
+    if (els.rpeSleep.value) {
+      setSleepCorosHintVisible(false);
+      return;
+    }
+    var estimated = estimatedCorosSleep(day);
+    if (estimated === null) {
+      setSleepCorosHintVisible(false);
+      return;
+    }
+    var text = String(estimated);
+    for (var i = 0; i < els.rpeSleep.options.length; i += 1) {
+      if (els.rpeSleep.options[i].value === text) {
+        els.rpeSleep.value = text;
+        setSleepCorosHintVisible(true);
+        return;
+      }
+    }
+    setSleepCorosHintVisible(false);
+  }
+
   function openRpeDialog(activity) {
     if (!els.rpeDialog || !els.rpeForm || !activity) return;
     currentRpeId = String(activity.id);
@@ -855,6 +1054,7 @@
       Boolean(activity.rated) || (activity.rpe !== null && activity.rpe !== undefined)
     );
     fillRpeActivity(activity);
+    preselectCorosSleep(activity.day);
     if (typeof els.rpeDialog.showModal === "function") {
       if (!els.rpeDialog.open) els.rpeDialog.showModal();
     } else if (!els.rpeDialog.hasAttribute("open")) {
@@ -1065,7 +1265,15 @@
       detail.wellness && typeof detail.wellness === "object"
         ? detail.wellness
         : {};
-    setSelectValue(els.rpeSleep, wellness.sleep);
+    if (wellness.sleep !== null && wellness.sleep !== undefined) {
+      setSelectValue(els.rpeSleep, wellness.sleep);
+      setSleepCorosHintVisible(false);
+    } else {
+      // No manual sleep: keep any value already present (preselected at
+      // dialog open or typed by the user) and preselect the COROS estimate
+      // only when the field is still empty.
+      preselectCorosSleep(activity.day);
+    }
     setSelectValue(els.rpeFatigue, wellness.fatigue);
     setSelectValue(els.rpeSoreness, wellness.soreness);
     setSelectValue(els.rpeStress, wellness.stress);
@@ -1992,6 +2200,47 @@
     }
   }
 
+  function setCorosSyncing(value) {
+    if (!els.corosSync) return;
+    els.corosSync.disabled = value;
+    els.corosSync.textContent = value ? "Synchronisation…" : "Synchroniser";
+    els.corosSync.setAttribute("aria-busy", value ? "true" : "false");
+  }
+
+  async function syncCoros() {
+    if (corosSyncing) return;
+    corosSyncing = true;
+    setCorosSyncing(true);
+    var transientError = null;
+    try {
+      var response = await fetch("/api/coros/sync", {
+        method: "POST",
+        headers: { Accept: "application/json" }
+      });
+      if (!response.ok) {
+        var detail = await readDetail(
+          response,
+          "erreur " + response.status
+        );
+        transientError =
+          "Synchronisation COROS impossible : " + detail + ".";
+      }
+    } catch (error) {
+      transientError =
+        "Synchronisation COROS impossible : réseau injoignable.";
+    }
+    try {
+      await loadState();
+      await fetchPlanning();
+    } catch (error) {
+      /* loadState and fetchPlanning report their own errors */
+    }
+    // Shown after the reload so renderCoros cannot wipe the transient error.
+    if (transientError) showCorosBanner(transientError);
+    corosSyncing = false;
+    setCorosSyncing(false);
+  }
+
   function onActivitiesClick(event) {
     var id = activityIdFromTarget(event.target);
     if (id === null) return;
@@ -2068,6 +2317,14 @@
     });
     els.planningDialog.addEventListener("close", function () {
       currentPlanningId = null;
+    });
+  }
+  if (els.corosSync) {
+    els.corosSync.addEventListener("click", syncCoros);
+  }
+  if (els.rpeSleep) {
+    els.rpeSleep.addEventListener("change", function () {
+      setSleepCorosHintVisible(false);
     });
   }
   els.syncButton.addEventListener("click", onSync);

@@ -1236,6 +1236,65 @@ td.empty {
   margin-top: 20px;
 }
 
+/* COROS recovery ---------------------------------------------------------- */
+
+.coros-card {
+  margin-top: 16px;
+}
+
+.coros-banner {
+  margin: 0 0 14px;
+}
+
+.coros-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.coros-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff7ed;
+}
+
+.coros-stat-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.coros-stat-value {
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.coros-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 18px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  font-style: italic;
+  text-align: center;
+}
+
+.rpe-sleep-hint {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
 /* Responsive -------------------------------------------------------------- */
 
 @media (max-width: 720px) {
@@ -1269,6 +1328,10 @@ td.empty {
   }
 
   .planning-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .coros-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

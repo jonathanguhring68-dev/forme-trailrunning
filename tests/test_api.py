@@ -537,3 +537,10 @@ def test_coros_sync_endpoint_returns_502_on_unexpected_error(env):
     response = client.post("/api/coros/sync")
 
     assert response.status_code == 502
+
+
+def test_index_exposes_coros_recovery_card():
+    html = TestClient(app).get("/").text
+    for element_id in ('id="coros-recovery"', 'id="coros-sync"', 'id="coros-status"', 'id="coros-banner"'):
+        assert element_id in html
+    assert "Récupération COROS" in html

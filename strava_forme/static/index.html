@@ -26,6 +26,18 @@
 
     <section class="kpis" id="kpis" aria-label="Indicateurs clés"></section>
 
+    <section class="card coros-card" id="coros-recovery" aria-label="Récupération COROS">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Récupération COROS</h2>
+          <p class="card-sub" id="coros-status">Jamais synchronisé</p>
+        </div>
+        <button type="button" class="btn" id="coros-sync">Synchroniser</button>
+      </div>
+      <div id="coros-banner" class="banner coros-banner" role="alert" hidden></div>
+      <div id="coros-metrics" class="coros-metrics"></div>
+    </section>
+
     <section class="card load-card" aria-label="Forme, fatigue et fraîcheur">
       <div class="card-head">
         <div>
@@ -150,6 +162,7 @@
             <option value="4">4 — bon</option>
             <option value="5">5 — excellent</option>
           </select>
+          <small class="rpe-sleep-hint" id="rpe-sleep-hint" hidden>Sommeil estimé depuis COROS</small>
         </label>
         <label class="rpe-field" for="rpe-fatigue"><span>Fatigue</span>
           <select id="rpe-fatigue" name="fatigue">
