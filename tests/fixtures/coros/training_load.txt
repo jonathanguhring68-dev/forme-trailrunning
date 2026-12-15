@@ -1,0 +1,14 @@
+Training Load Assessment
+========================
+
+2026-12-12
+Comment: Performance
+Short-Term Load: 60
+Long-Term Load: 100
+Load Ratio: 0.6
+
+2026-12-11
+Comment: Performance
+Short-Term Load: 55
+Long-Term Load: 98
+Load Ratio: 0.56

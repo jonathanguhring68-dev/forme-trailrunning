@@ -1,0 +1,25 @@
+Training Plan Detail
+========================
+Plan ID: 463693016610291715
+Name: Synthetic Training Plan
+Overview: S99
+Status: In progress
+Type: custom
+Plan Score: -2
+Dates: 2026-12-15 to 2026-12-17
+Weeks: 12
+Editable via MCP: no
+  Reason: Synthetic fixture.
+
+Days (dayNo 321-323)
+------------------------
+Day 321 - 2026-12-15
+Course 1 [Not started, score 0]
+Course: 3 x 6' @SV1
+Course JSON: {"dayNo":321,"courseName":"3 x 6' @SV1","sportType":1,"sections":[]}
+Day 322 - 2026-12-16
+Rest day
+Day 323 - 2026-12-17
+Course 1 [Not started, score 0]
+Course: Synthetic Ride
+Course JSON: {"dayNo":323,"courseName":"Synthetic Ride","sportType":2,"sections":[]}

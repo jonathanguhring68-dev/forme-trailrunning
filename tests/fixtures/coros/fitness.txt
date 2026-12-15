@@ -1,0 +1,10 @@
+Fitness Assessment Overview
+========================
+
+VO2max: 55
+Running Level: 48
+Threshold Pace: 4:20 /km
+5 km Prediction: 21:30
+10 km Prediction: 44:00
+Half Marathon Prediction: 1:38:00
+Marathon Prediction: 3:25:00

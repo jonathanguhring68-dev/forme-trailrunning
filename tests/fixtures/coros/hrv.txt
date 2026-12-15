@@ -1,0 +1,21 @@
+Sleep HRV — 2026-12-11 to 2026-12-12
+========================
+Note: dates are wake-up days (each value comes from the night that ended that morning).
+
+HRV Assessment — Last 2 days
+========================
+
+2026-12-12:
+  HRV Avg: 70 ms — Normal
+  Normal Range: 60 - 80 ms
+  Baseline: 68 ms
+2026-12-11:
+  HRV Avg: 66 ms — Normal
+  Normal Range: 58 - 78 ms
+  Baseline: 67 ms
+
+Sleep HRV Time Series — Last 2 days
+========================
+
+2026-12-12 01:00 HRV: 65 ms
+2026-12-12 02:00 HRV: 72 ms

@@ -1,0 +1,10 @@
+Training Schedule
+========================
+
+2026-12-15
+3 x 6' @SV1
+Plan ID: 463693016610291715
+idInPlan: 307
+Distance: 11.68 km
+Estimated Time: 57:00
+Load: 160 TL

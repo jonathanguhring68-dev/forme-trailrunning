@@ -1,0 +1,16 @@
+Stress Level — Last 2 days
+========================
+
+2026-12-12:
+Average Stress: 20
+Relaxed: No data
+Low: No data
+Medium: No data
+High: No data
+
+2026-12-11:
+Average Stress: 25
+Relaxed: No data
+Low: No data
+Medium: No data
+High: No data
