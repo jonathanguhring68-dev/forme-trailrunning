@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from strava_forme import coros_parse, db
 from strava_forme.coros_source import CorosError
 
-__all__ = ["CorosError", "import_metrics", "import_schedule"]
+__all__ = ["CorosError", "import_all", "import_metrics", "import_schedule"]
 
 _RAW_LIMIT = 20000
 
@@ -380,4 +380,54 @@ def import_schedule(
         "updated": updated,
         "hidden": hidden,
         "errors": errors,
+    }
+
+
+def import_all(conn, call, today: date, now: str | None = None) -> dict:
+    """Run the metrics and schedule imports and update the sync cursors.
+
+    A successful tool call anywhere (metrics or schedule) counts as a
+    successful sync: ``coros_last_sync`` is written and any previous
+    ``coros_last_error`` is cleared. If every tool call fails,
+    ``coros_last_error`` records the combined errors and ``coros_last_sync``
+    is left untouched. Returns ``{"ok", "metrics", "schedule", "errors",
+    "synced_at", "error"}`` for the API endpoint; ``error`` is ``None``
+    whenever at least one call succeeded (per-tool errors stay in the
+    ``metrics``/``schedule`` dicts).
+    """
+    synced_at = now or datetime.now(timezone.utc).isoformat()
+    successes = 0
+
+    def tracking_call(tool, arguments=None):
+        nonlocal successes
+        result = call(tool, arguments)
+        successes += 1
+        return result
+
+    metrics = import_metrics(conn, tracking_call, today, now=synced_at)
+    schedule = import_schedule(conn, tracking_call, today)
+    errors = list(metrics.get("errors", [])) + list(schedule.get("errors", []))
+
+    if successes > 0:
+        db.set_state(conn, "coros_last_sync", synced_at)
+        conn.execute("DELETE FROM sync_state WHERE key = ?", ("coros_last_error",))
+        conn.commit()
+        return {
+            "ok": True,
+            "metrics": metrics,
+            "schedule": schedule,
+            "errors": errors,
+            "synced_at": synced_at,
+            "error": None,
+        }
+
+    error = "; ".join(errors) if errors else "COROS sync failed: no tool call succeeded"
+    db.set_state(conn, "coros_last_error", error)
+    return {
+        "ok": False,
+        "metrics": metrics,
+        "schedule": schedule,
+        "errors": errors,
+        "synced_at": None,
+        "error": error,
     }

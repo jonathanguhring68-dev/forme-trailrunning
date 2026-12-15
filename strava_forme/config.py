@@ -17,3 +17,7 @@ SYNC_INTERVAL_S = int(os.environ.get("STRAVA_FORME_SYNC_INTERVAL_S", str(24 * 36
 
 def auto_sync_enabled() -> bool:
     return os.environ.get("STRAVA_FORME_AUTO_SYNC", "1") != "0"
+
+
+def coros_sync_enabled() -> bool:
+    return os.environ.get("STRAVA_FORME_COROS_SYNC", "1") != "0"

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from strava_forme import db, notify
+from strava_forme import coros_source, db, notify
 from strava_forme.app import app
 from strava_forme.strava_source import ActivityRow
 
@@ -60,6 +60,7 @@ def env(tmp_path, monkeypatch):
     with TestClient(app) as c:
         yield c, db_path
     app.state.sync_fetch = None
+    app.state.coros_call = coros_source.call_tool
     app.state.notify = notify.notify
 
 
@@ -487,3 +488,52 @@ def test_index_exposes_planning_section():
         'id="planning-form"',
     ):
         assert element_id in html
+
+
+def test_coros_sync_endpoint(env):
+    client, _db_path = env
+
+    def fake_call(tool, arguments=None):
+        if tool == "queryRecoveryStatus":
+            return "Recovery Status\n========================\n\nRecovery: 90%\nLevel: Good\nEstimated Full Recovery: 4h"
+        raise coros_source.CorosError("not in test")
+
+    app.state.coros_call = fake_call
+
+    response = client.post("/api/coros/sync")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is True
+    assert body["synced_at"] is not None
+    assert body["error"] is None
+    assert app.state.coros_sync_task is None  # desactive dans les tests
+
+
+def test_coros_sync_endpoint_reports_failure(env):
+    client, _db_path = env
+
+    def failing(tool, arguments=None):
+        raise coros_source.CorosError("session expired")
+
+    app.state.coros_call = failing
+
+    response = client.post("/api/coros/sync")
+
+    assert response.status_code == 200
+    assert response.json()["ok"] is False
+    assert response.json()["synced_at"] is None
+    assert "session expired" in response.json()["error"]
+
+
+def test_coros_sync_endpoint_returns_502_on_unexpected_error(env):
+    client, _db_path = env
+
+    def broken(tool, arguments=None):
+        raise RuntimeError("boom unexpected")
+
+    app.state.coros_call = broken
+
+    response = client.post("/api/coros/sync")
+
+    assert response.status_code == 502

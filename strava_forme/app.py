@@ -15,7 +15,16 @@ from pydantic import BaseModel, Field
 
 from strava_mcp.client import StravaAPIError
 
-from strava_forme import autosync, config, db, notify, state, sync
+from strava_forme import (
+    autosync,
+    config,
+    coros_import,
+    coros_source,
+    db,
+    notify,
+    state,
+    sync,
+)
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -45,13 +54,27 @@ def _notify_new_activity(conn) -> None:
         pass
 
 
+def _run_coros_import() -> dict[str, Any]:
+    """Run the full COROS import on its own short-lived connection.
+
+    Synchronous (the COROS CLI calls block), so callers run it via
+    ``asyncio.to_thread``. ``app.state.coros_call`` is read at call time so
+    tests can inject a fake after startup.
+    """
+    conn = db.connect()
+    try:
+        return coros_import.import_all(conn, app.state.coros_call, date.today())
+    finally:
+        conn.close()
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Create the SQLite schema once so a fresh install works immediately.
 
     ``launchd`` starts uvicorn against an empty data directory; per-request
     connections still go through ``get_conn`` and the schema is idempotent.
-    Also starts the background Strava sync unless it is disabled.
+    Also starts the background Strava and COROS syncs unless disabled.
     """
     conn = db.connect()
     try:
@@ -70,19 +93,32 @@ async def lifespan(_app: FastAPI):
     else:
         app.state.auto_sync_task = None
 
+    # Both background loops share SYNC_INTERVAL_S (24 h by default).
+    if config.coros_sync_enabled():
+        app.state.coros_sync_task = asyncio.create_task(
+            autosync.run_coros(config.SYNC_INTERVAL_S, _run_coros_import)
+        )
+    else:
+        app.state.coros_sync_task = None
+
     try:
         yield
     finally:
-        task = app.state.auto_sync_task
-        if task is not None:
-            task.cancel()
-            with suppress(asyncio.CancelledError):
-                await task
+        tasks = [app.state.auto_sync_task, app.state.coros_sync_task]
+        for task in tasks:
+            if task is not None:
+                task.cancel()
+        for task in tasks:
+            if task is not None:
+                with suppress(asyncio.CancelledError):
+                    await task
 
 
 app = FastAPI(lifespan=lifespan)
 app.state.sync_fetch = None
 app.state.auto_sync_task = None
+app.state.coros_call = coros_source.call_tool
+app.state.coros_sync_task = None
 # Injectable for tests: replace with a no-op so no desktop notification pops.
 app.state.notify = notify.notify
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -172,6 +208,24 @@ async def post_sync(conn=Depends(get_conn)) -> dict[str, Any]:
     if result.get("added", 0) > 0:
         _notify_new_activity(conn)
     return result
+
+
+@app.post("/api/coros/sync")
+async def post_coros_sync() -> dict[str, Any]:
+    # The COROS import is synchronous (CLI calls): run it off the event loop
+    # on its own connection. Per-tool COROS failures are captured by
+    # ``import_all`` into ``ok=False``; only an unexpected exception is a 502.
+    try:
+        result = await asyncio.to_thread(_run_coros_import)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {
+        "ok": bool(result.get("ok")),
+        "metrics": result.get("metrics", {}),
+        "schedule": result.get("schedule", {}),
+        "synced_at": result.get("synced_at"),
+        "error": result.get("error"),
+    }
 
 
 @app.post("/api/feedback", status_code=201)

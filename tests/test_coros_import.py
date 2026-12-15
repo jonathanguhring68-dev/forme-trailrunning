@@ -281,3 +281,39 @@ def test_reimport_without_changes_counts_no_update(tmp_path):
     assert result["updated"] == 0
     assert after["updated_at"] == before["updated_at"]
     conn.close()
+
+
+def test_import_all_writes_last_sync_on_partial_success(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+
+    def call(tool, arguments=None):
+        if tool == "queryRecoveryStatus":
+            return "Recovery Status\n========================\n\nRecovery: 90%\nLevel: Good\nEstimated Full Recovery: 4h"
+        raise coros_import.CorosError("not available in test")
+
+    result = coros_import.import_all(conn, call, today=date(2026, 12, 14))
+
+    assert result["ok"] is True
+    assert result["synced_at"] is not None
+    assert result["metrics"]["days"] == 1
+    assert db.get_state(conn, "coros_last_sync") == result["synced_at"]
+    assert not db.get_state(conn, "coros_last_error")
+    conn.close()
+
+
+def test_import_all_writes_last_error_when_every_call_fails(tmp_path):
+    conn = db.connect(tmp_path / "test.sqlite")
+    db.init_db(conn)
+
+    def call(tool, arguments=None):
+        raise coros_import.CorosError("session expired")
+
+    result = coros_import.import_all(conn, call, today=date(2026, 12, 14))
+
+    assert result["ok"] is False
+    assert result["synced_at"] is None
+    assert "session expired" in result["error"]
+    assert db.get_state(conn, "coros_last_sync") is None
+    assert "session expired" in db.get_state(conn, "coros_last_error")
+    conn.close()

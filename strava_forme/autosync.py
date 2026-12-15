@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from strava_forme import db, sync
 
 _LAST_SYNC_KEY = "last_sync"
+_COROS_LAST_SYNC_KEY = "coros_last_sync"
 
 logger = logging.getLogger(__name__)
 
@@ -66,3 +67,31 @@ async def run(interval_s: float, fetch=None, on_added=None, sleep=asyncio.sleep)
             await sleep(interval_s)
         finally:
             conn.close()
+
+
+async def run_coros(interval_s: float, import_fn, sleep=asyncio.sleep):
+    """Import COROS data in a loop forever, waiting ``interval_s`` between runs.
+
+    Mirrors ``run``: every iteration reads ``coros_last_sync`` on a
+    short-lived connection, waits the remaining delay, then calls the
+    synchronous ``import_fn`` (which opens its own connections) via
+    ``asyncio.to_thread`` so the event loop is not blocked. A failure is
+    logged and retried after a full interval; the loop never dies on a
+    COROS error.
+    """
+    while True:
+        conn = db.connect()
+        try:
+            last_sync = db.get_state(conn, _COROS_LAST_SYNC_KEY)
+        finally:
+            conn.close()
+
+        await sleep(next_delay(datetime.now(timezone.utc), last_sync, interval_s))
+
+        try:
+            await asyncio.to_thread(import_fn)
+        except Exception:
+            logger.exception(
+                "Background COROS sync failed; retrying in %ss", interval_s
+            )
+            await sleep(interval_s)

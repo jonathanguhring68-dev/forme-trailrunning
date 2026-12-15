@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -7,6 +8,37 @@ from strava_forme import autosync, db
 from strava_forme.strava_source import ActivityRow
 
 NOW = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
+
+
+class _FakeConn:
+    def close(self):
+        pass
+
+
+class _Stop(Exception):
+    pass
+
+
+async def _run_once(coro_fn, interval_s, import_fn, sleep):
+    """Run one loop iteration (until the second wait), then stop the task."""
+    waits = 0
+
+    async def limited_sleep(seconds):
+        nonlocal waits
+        await sleep(seconds)
+        waits += 1
+        if waits >= 2:
+            raise _Stop
+
+    task = asyncio.create_task(coro_fn(interval_s, import_fn, sleep=limited_sleep))
+    try:
+        with suppress(_Stop):
+            await task
+    finally:
+        if not task.done():
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 def _row(activity_id=1):
@@ -103,3 +135,48 @@ def test_run_survives_fetch_errors_and_backs_off(tmp_path, monkeypatch):
         asyncio.run(autosync.run(3600, fetch=fetch, sleep=fake_sleep))
 
     assert delays == [0, 3600]
+
+
+def test_run_coros_waits_then_imports(monkeypatch):
+    events = []
+    delays = []
+
+    async def fake_sleep(seconds):
+        delays.append(seconds)
+
+    def fake_import():
+        events.append("import")
+        return {"ok": True}
+
+    last_sync = datetime.now(timezone.utc).isoformat()
+    monkeypatch.setattr(
+        autosync.db, "get_state", lambda conn, key: last_sync
+    )
+    monkeypatch.setattr(autosync.db, "connect", lambda: _FakeConn())
+
+    asyncio.run(_run_once(autosync.run_coros, 3600, fake_import, fake_sleep))
+    assert events == ["import"]
+    assert delays[0] > 0
+
+
+def test_run_coros_survives_import_errors_and_backs_off(monkeypatch):
+    events = []
+    delays = []
+
+    async def fake_sleep(seconds):
+        delays.append(seconds)
+
+    def fake_import():
+        events.append("import")
+        raise RuntimeError("coros down")
+
+    last_sync = datetime.now(timezone.utc).isoformat()
+    monkeypatch.setattr(
+        autosync.db, "get_state", lambda conn, key: last_sync
+    )
+    monkeypatch.setattr(autosync.db, "connect", lambda: _FakeConn())
+
+    asyncio.run(_run_once(autosync.run_coros, 3600, fake_import, fake_sleep))
+    assert events == ["import"]
+    assert delays[0] > 0
+    assert delays[1] == 3600
