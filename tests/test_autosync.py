@@ -180,3 +180,27 @@ def test_run_coros_survives_import_errors_and_backs_off(monkeypatch):
     assert events == ["import"]
     assert delays[0] > 0
     assert delays[1] == 3600
+
+
+def test_run_coros_backs_off_when_import_reports_failure(monkeypatch, caplog):
+    events = []
+    delays = []
+
+    async def fake_sleep(seconds):
+        delays.append(seconds)
+
+    def fake_import():
+        events.append("import")
+        return {"ok": False, "error": "session expired"}
+
+    last_sync = datetime.now(timezone.utc).isoformat()
+    monkeypatch.setattr(
+        autosync.db, "get_state", lambda conn, key: last_sync
+    )
+    monkeypatch.setattr(autosync.db, "connect", lambda: _FakeConn())
+
+    asyncio.run(_run_once(autosync.run_coros, 3600, fake_import, fake_sleep))
+    assert events == ["import"]
+    assert delays[0] > 0
+    assert delays[1] == 3600
+    assert "session expired" in caplog.text

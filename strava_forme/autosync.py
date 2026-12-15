@@ -89,9 +89,30 @@ async def run_coros(interval_s: float, import_fn, sleep=asyncio.sleep):
         await sleep(next_delay(datetime.now(timezone.utc), last_sync, interval_s))
 
         try:
-            await asyncio.to_thread(import_fn)
+            result = await asyncio.to_thread(import_fn)
         except Exception:
             logger.exception(
                 "Background COROS sync failed; retrying in %ss", interval_s
             )
             await sleep(interval_s)
+        else:
+            # ``import_all`` captures per-tool COROS failures (e.g. an expired
+            # session) and reports them as ``{"ok": False, ...}`` instead of
+            # raising. Without this branch ``coros_last_sync`` stays stale,
+            # ``next_delay`` is 0, and the loop would hammer the COROS CLI.
+            if isinstance(result, dict) and not result.get("ok"):
+                detail = result.get("error")
+                if not detail:
+                    nested = list(result.get("errors") or [])
+                    for part in ("metrics", "schedule"):
+                        sub = result.get(part)
+                        if isinstance(sub, dict):
+                            nested.extend(sub.get("errors") or [])
+                    detail = "; ".join(str(item) for item in nested)
+                logger.error(
+                    "Background COROS sync reported failure: %s; "
+                    "retrying in %ss",
+                    detail,
+                    interval_s,
+                )
+                await sleep(interval_s)
