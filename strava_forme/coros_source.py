@@ -38,17 +38,31 @@ def call_tool(
     Raises :class:`CorosError` on process failure, on an MCP/API error
     response, and on any malformed envelope or JSON payload.
     """
+    binary_path = os.path.expanduser(binary or COROS_MCP_BIN)
     command = [
-        binary or COROS_MCP_BIN,
+        binary_path,
         "call-tool",
         "--tool",
         tool,
         "--arguments-json",
         json.dumps(arguments or {}),
     ]
+    # coros-mcp starts with ``#!/usr/bin/env node``: its directory (which
+    # also holds node) must be on PATH, notably under launchd where the
+    # default PATH does not include it.
+    env = dict(os.environ)
+    bin_dir = os.path.dirname(binary_path)
+    if bin_dir:
+        existing_path = env.get("PATH", "")
+        env["PATH"] = bin_dir + (os.pathsep + existing_path if existing_path else "")
     try:
         result = runner(
-            command, capture_output=True, text=True, timeout=timeout, check=False
+            command,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            env=env,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CorosError(f"COROS tool {tool} could not be run: {exc}") from exc

@@ -220,9 +220,104 @@ Si la charge prévue de la semaine dépasse 130 % de la moyenne des quatre
 dernières semaines (28 jours précédant aujourd'hui, divisée par 4), une
 alerte « Semaine prévue trop chargée » est affichée.
 
-Pour l'instant, les séances du planning sont créées manuellement. L'import
-des séances du calendrier COROS arrivera avec le plan B ; le schéma de la
-table `planned_sessions` est déjà prêt pour ces séances importées.
+Les séances peuvent aussi venir du calendrier COROS : voir la section
+suivante. Elles sont distinguées des séances créées à la main, qui portent
+le badge « Manuel ».
+
+## COROS : récupération et planning
+
+L'app importe (en lecture seule) les métriques quotidiennes COROS — sommeil,
+VFC (HRV), fréquence cardiaque de repos, stress, charge d'entraînement,
+récupération, VO2max, pas et calories — et les séances du calendrier
+COROS (60 jours en arrière, 30 jours en avant). Ces séances apparaissent
+dans les vues Liste et Semaine du planning, avec leur charge prévue COROS
+(charge TL), qui alimente aussi la série « CTL prévu (planning) ».
+
+### Installation et connexion
+
+```bash
+scripts/install-coros.sh
+```
+
+Le script installe Node.js 22 et le CLI `coros-mcp` sous
+`~/.local/node/bin` (sans toucher à la configuration du shell), puis
+affiche les commandes de connexion :
+
+```bash
+~/.local/node/bin/coros-mcp login-start
+~/.local/node/bin/coros-mcp login-finish <code>
+```
+
+Par défaut, l'app appelle `~/.local/node/bin/coros-mcp`. Pour utiliser un
+autre binaire, définis `COROS_MCP_BIN` (chemin absolu recommandé, car le
+service launchd démarre avec un PATH minimal) — le dossier du binaire est
+ajouté au PATH lors de l'appel, car `coros-mcp` démarre via
+`#!/usr/bin/env node` et doit trouver `node` même sous launchd. Pour le
+service, passe la variable via `EnvironmentVariables` dans le plist puis
+réinstalle le service (voir « Où vivent les données »).
+
+### Synchronisation
+
+- **Automatique, toutes les 24 h** par défaut (intervalle
+  `STRAVA_FORME_SYNC_INTERVAL_S`, partagé avec la synchro Strava), au
+  démarrage si aucun import COROS récent n'est enregistré.
+- **Manuelle** avec le bouton **Synchroniser** de la carte COROS
+  (`POST /api/coros/sync`).
+- `STRAVA_FORME_COROS_SYNC=0` désactive uniquement la tâche de fond ;
+  le bouton et le script d'import initial continuent de fonctionner.
+
+### Import initial
+
+```bash
+launchctl bootout "gui/$(id -u)/com.jonathanguhring.stravaforme" 2>/dev/null || true
+chflags -R nohidden .venv
+.venv/bin/python scripts/coros-backfill.py --days 30
+scripts/install-service.sh
+```
+
+`--days` (30 par défaut) fixe le nombre de jours de métriques quotidiennes
+importés ; le script ignore `STRAVA_FORME_COROS_SYNC` (c'est une demande
+manuelle explicite) et affiche les compteurs importés.
+
+### Carte « Récupération COROS »
+
+La carte affiche les métriques du jour : **Sommeil** (durée totale et score
+/100), **HRV** (ms), **FC de repos** (bpm), **Stress**, **Charge courte**
+et **Charge longue** (charges TL), **Récupération** (% et niveau) et
+**VO2max**. Une métrique absente s'affiche « — » plutôt que 0. La ligne de
+statut au-dessus de la carte indique la date de la dernière synchro
+réussie, ou l'erreur en cours.
+
+### Provenance du sommeil
+
+Dans le questionnaire Hooper, une note de sommeil saisie à la main prime
+toujours. À défaut, si COROS a un score de sommeil pour le jour, une note
+estimée 1-5 est proposée (score < 50 → 1, < 65 → 2, < 75 → 3, < 85 → 4,
+≥ 85 → 5) et signalée « Sommeil estimé depuis COROS » ; elle ne remplit
+jamais un champ déjà renseigné. Sans note manuelle ni score COROS, le
+champ reste vide (« — »). La fusion se fait en mémoire : la base n'est
+jamais réécrite par les données COROS.
+
+### Éditions locales des séances COROS
+
+Modifier ou supprimer une séance importée de COROS est **définitivement
+local** : une séance éditée ou supprimée à la main n'est jamais écrasée ni
+réaffichée par les resynchronisations suivantes. En revanche, une séance
+non éditée qui disparaît du calendrier COROS est masquée localement.
+
+### Limites assumées
+
+- **Lecture seule** : l'app ne fait qu'appeler les outils `query*` de
+  `coros-mcp` ; rien n'est jamais écrit dans COROS (ni séance, ni
+  métrique).
+- **Parsing textuel** : les outils COROS répondent en texte formaté,
+  parsé par expressions régulières. Si COROS change son format, un import
+  peut échouer : l'erreur s'affiche dans la carte (bandeau) et les
+  journaux, sans bloquer Strava ni le reste du tableau de bord.
+- **Session à renouveler** : si la connexion COROS expire, la carte
+  affiche « Session COROS expirée : relance `coros-mcp login-start` ».
+  Relance `login-start` puis `login-finish <code>`, puis resynchronise
+  (bouton, tâche de fond 24 h ou script d'import initial).
 
 ## Tests
 

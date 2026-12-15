@@ -383,7 +383,9 @@ def import_schedule(
     }
 
 
-def import_all(conn, call, today: date, now: str | None = None) -> dict:
+def import_all(
+    conn, call, today: date, days: int = 7, now: str | None = None
+) -> dict:
     """Run the metrics and schedule imports and update the sync cursors.
 
     A successful tool call anywhere (metrics or schedule) counts as a
@@ -404,7 +406,7 @@ def import_all(conn, call, today: date, now: str | None = None) -> dict:
         successes += 1
         return result
 
-    metrics = import_metrics(conn, tracking_call, today, now=synced_at)
+    metrics = import_metrics(conn, tracking_call, today, days=days, now=synced_at)
     schedule = import_schedule(conn, tracking_call, today)
     errors = list(metrics.get("errors", [])) + list(schedule.get("errors", []))
 

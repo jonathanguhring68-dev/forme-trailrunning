@@ -28,6 +28,24 @@ def test_call_tool_unwraps_double_encoded_text():
     assert json.loads(calls[0][calls[0].index("--arguments-json") + 1]) == {"days": 1}
 
 
+def test_call_tool_puts_binary_dir_on_path_for_env_node():
+    payload = {
+        "content": [{"type": "text", "text": json.dumps("ok")}],
+        "isError": False,
+    }
+    seen = {}
+
+    def runner(command, **kwargs):
+        seen.update(kwargs)
+        return _completed(json.dumps(payload))
+
+    coros_source.call_tool(
+        "querySleepOverview", {}, binary="/opt/node/bin/coros-mcp", runner=runner
+    )
+
+    assert seen["env"]["PATH"].split(":")[0] == "/opt/node/bin"
+
+
 def test_call_tool_raises_on_api_error_text():
     payload = {"content": [{"type": "text", "text": json.dumps("COROS API error: bad range")}], "isError": False}
 
