@@ -1290,7 +1290,11 @@
       finiteNumber(session.duration_s) !== null;
     if (hasDuration) {
       details.appendChild(planningDetail("Durée : " + formatDuration(session.duration_s)));
-      if (finiteNumber(session.planned_load) !== null) {
+      var hasLoad =
+        session.planned_load !== null &&
+        session.planned_load !== undefined &&
+        finiteNumber(session.planned_load) !== null;
+      if (hasLoad) {
         details.appendChild(
           planningDetail("Charge prévue : " + formatLoadValue(session.planned_load))
         );
@@ -1389,7 +1393,11 @@
       finiteNumber(session.duration_s) !== null;
     if (hasDuration) {
       label += " · " + formatDuration(session.duration_s);
-      if (finiteNumber(session.planned_load) !== null) {
+      var hasLoad =
+        session.planned_load !== null &&
+        session.planned_load !== undefined &&
+        finiteNumber(session.planned_load) !== null;
+      if (hasLoad) {
         label += " · " + formatLoadValue(session.planned_load);
       }
     }
