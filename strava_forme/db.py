@@ -43,6 +43,39 @@ CREATE TABLE IF NOT EXISTS planned_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_planned_day ON planned_sessions(day);
 CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS coros_daily (
+  day TEXT PRIMARY KEY,
+  sleep_total_s INTEGER,
+  sleep_score INTEGER,
+  sleep_deep_s INTEGER,
+  sleep_light_s INTEGER,
+  sleep_rem_s INTEGER,
+  sleep_awake_s INTEGER,
+  sleep_awake_count INTEGER,
+  sleep_naps_s INTEGER,
+  sleep_window TEXT,
+  hrv REAL,
+  hrv_baseline REAL,
+  hrv_range_low REAL,
+  hrv_range_high REAL,
+  resting_hr REAL,
+  stress REAL,
+  recovery_pct REAL,
+  recovery_level TEXT,
+  recovery_full_s INTEGER,
+  training_load_short REAL,
+  training_load_long REAL,
+  load_ratio REAL,
+  training_comment TEXT,
+  vo2max REAL,
+  threshold_pace TEXT,
+  steps INTEGER,
+  calories INTEGER,
+  exercise_s INTEGER,
+  raw_json TEXT,
+  fetched_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_coros_daily_day ON coros_daily(day);
 """
 
 _ACTIVITY_COLUMNS = [
@@ -219,6 +252,96 @@ def get_wellness_day(conn: sqlite3.Connection, day: str) -> dict | None:
         "SELECT * FROM wellness_day WHERE day = ?", (day,)
     ).fetchone()
     return dict(row) if row is not None else None
+
+
+_COROS_DAILY_COLUMNS = [
+    "day",
+    "sleep_total_s",
+    "sleep_score",
+    "sleep_deep_s",
+    "sleep_light_s",
+    "sleep_rem_s",
+    "sleep_awake_s",
+    "sleep_awake_count",
+    "sleep_naps_s",
+    "sleep_window",
+    "hrv",
+    "hrv_baseline",
+    "hrv_range_low",
+    "hrv_range_high",
+    "resting_hr",
+    "stress",
+    "recovery_pct",
+    "recovery_level",
+    "recovery_full_s",
+    "training_load_short",
+    "training_load_long",
+    "load_ratio",
+    "training_comment",
+    "vo2max",
+    "threshold_pace",
+    "steps",
+    "calories",
+    "exercise_s",
+    "raw_json",
+    "fetched_at",
+]
+
+_COROS_DAILY_DATA_COLUMNS = [
+    column
+    for column in _COROS_DAILY_COLUMNS
+    if column not in ("day", "fetched_at")
+]
+
+
+def get_coros_day(conn: sqlite3.Connection, day: str) -> dict | None:
+    row = conn.execute(
+        "SELECT * FROM coros_daily WHERE day = ?", (day,)
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def get_coros_days(conn: sqlite3.Connection, since_day: str) -> dict[str, dict]:
+    rows = conn.execute(
+        """
+        SELECT * FROM coros_daily
+        WHERE day >= ?
+        ORDER BY day ASC
+        """,
+        (since_day,),
+    ).fetchall()
+    return {row["day"]: dict(row) for row in rows}
+
+
+def upsert_coros_daily(
+    conn: sqlite3.Connection, rows: list[dict], now: str
+) -> None:
+    if not rows:
+        return
+    for row in rows:
+        day = row.get("day") if isinstance(row, dict) else None
+        if not day:
+            continue
+        columns = [
+            column for column in _COROS_DAILY_DATA_COLUMNS if column in row
+        ]
+        insert_columns = ["day", *columns, "fetched_at"]
+        placeholders = ", ".join("?" for _ in insert_columns)
+        assignments = [
+            f"{column} = COALESCE(excluded.{column}, coros_daily.{column})"
+            for column in columns
+        ]
+        assignments.append("fetched_at = excluded.fetched_at")
+        params = [day, *[row[column] for column in columns], now]
+        conn.execute(
+            f"""
+            INSERT INTO coros_daily ({", ".join(insert_columns)})
+            VALUES ({placeholders})
+            ON CONFLICT(day) DO UPDATE SET {", ".join(assignments)}
+            """,
+            params,
+        )
+    conn.commit()
 
 
 _PLANNED_FIELDS = [
