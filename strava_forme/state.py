@@ -163,7 +163,7 @@ def build_state(
     # questionnaire in memory only (a manual sleep always wins); the DB is
     # never rewritten by this fusion view.
     wellness_rows = db.get_wellness(conn, since_day)
-    coros_rows = db.get_coros_days(conn, since_day)
+    sleep_scores = db.get_coros_sleep_scores(conn, since_day)
     merged_wellness: dict[str, dict[str, Any]] = {}
     sleep_sources: dict[str, str | None] = {}
     for day, row in wellness_rows.items():
@@ -171,10 +171,7 @@ def build_state(
         if row.get("sleep") is not None:
             sleep_sources[day] = "hooper"
         else:
-            coros_row = coros_rows.get(day)
-            estimated = coros.sleep_score_to_hooper(
-                coros_row.get("sleep_score") if coros_row is not None else None
-            )
+            estimated = coros.sleep_score_to_hooper(sleep_scores.get(day))
             if estimated is not None:
                 merged["sleep"] = estimated
                 sleep_sources[day] = "coros"

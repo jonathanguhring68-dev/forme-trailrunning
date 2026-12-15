@@ -313,6 +313,21 @@ def get_coros_days(conn: sqlite3.Connection, since_day: str) -> dict[str, dict]:
     return {row["day"]: dict(row) for row in rows}
 
 
+def get_coros_sleep_scores(
+    conn: sqlite3.Connection, since_day: str
+) -> dict[str, float | int | None]:
+    """Return ``{day: sleep_score}`` without loading full rows (incl. raw_json)."""
+    rows = conn.execute(
+        """
+        SELECT day, sleep_score FROM coros_daily
+        WHERE day >= ?
+        ORDER BY day ASC
+        """,
+        (since_day,),
+    ).fetchall()
+    return {row["day"]: row["sleep_score"] for row in rows}
+
+
 def upsert_coros_daily(
     conn: sqlite3.Connection, rows: list[dict], now: str
 ) -> None:
