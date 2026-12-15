@@ -34,7 +34,11 @@ def _point_dict(point: load.LoadPoint) -> dict[str, Any]:
 
 
 def _weekly_average(by_day: dict[str, float], today: date) -> float:
-    """Mean daily realised load over the 28 days preceding ``today``.
+    """Average weekly load over the 28 days preceding ``today``.
+
+    28 derniers jours / 4 semaines: the total of the 28 days divided by 4,
+    so the value is a weekly total directly comparable to ``week_planned_load``
+    (also a 7-day total) in the planning alert.
 
     Today is excluded so the baseline is a stable past reference: including a
     hard session done this morning would move the goalposts the alert compares
@@ -43,7 +47,7 @@ def _weekly_average(by_day: dict[str, float], today: date) -> float:
     total = 0.0
     for offset in range(1, WEEKLY_AVERAGE_DAYS + 1):
         total += float(by_day.get((today - timedelta(days=offset)).isoformat(), 0.0))
-    return round(total / WEEKLY_AVERAGE_DAYS, 1)
+    return round(total / 4, 1)
 
 
 def build_state(

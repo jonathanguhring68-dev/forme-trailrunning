@@ -351,6 +351,8 @@ def test_build_state_exposes_planning_summary_and_forecast(tmp_path):
     st = state.build_state(conn, today=TODAY)
 
     assert st["planning"]["week_planned_load"] == 300.0
+    # 28 days preceding today: 2026-12-09 contributes load 180 (RPE 2 x 90 min), rest 0 => 45.0/week.
+    assert st["planning"]["weekly_average"] == 45.0
     assert st["planning"]["horizon_days"] == 28
     assert st["forecast"], "une séance future doit produire une projection"
     assert st["forecast"][0]["day"] == "2026-12-11"
